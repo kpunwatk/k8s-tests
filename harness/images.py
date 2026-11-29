@@ -213,9 +213,15 @@ def images_all(settings: Settings) -> None:
     pipeline = registry_pipeline(settings)
     if settings.skip_build:
         pipeline.require_present()
+        pipeline.push(discard=settings.remove_after_push)
+    elif settings.remove_after_push:
+        # One image at a time. Building them all before pushing any would put every image
+        # in the store at once, which is the disk this option exists to free.
+        pipeline.build_and_push(discard=True)
     else:
+        # Build everything first: a failed build then leaves the registry untouched.
         pipeline.build()
-    pipeline.push(discard=settings.remove_after_push)
+        pipeline.push()
 
     write_record(settings, pipeline.record())
     info(f"pushed {len(pipeline)} images to {settings.registry_host}")

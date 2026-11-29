@@ -59,6 +59,26 @@ def test_a_pipeline_builds_in_order_and_returns_itself(tmp_path, monkeypatch):
     assert built == ["workload operator", "module operator"]
 
 
+def test_build_and_push_delivers_each_image_before_the_next(tmp_path, monkeypatch):
+    """A run that drops each local copy must never hold two images at once."""
+    events: list[str] = []
+    monkeypatch.setattr(ImageBuilder, "build", lambda self: events.append(f"build {self.label}"))
+    monkeypatch.setattr(
+        ImageBuilder,
+        "push",
+        lambda self, discard=False: events.append(f"push {self.label} discard={discard}"),
+    )
+    settings = Settings(operator_repo=str(operator_checkout(tmp_path)))
+    pipeline = ImagePipeline([WorkloadOperatorImage(settings), ModuleOperatorImage(settings)])
+    assert pipeline.build_and_push(discard=True) is pipeline
+    assert events == [
+        "build workload operator",
+        "push workload operator discard=True",
+        "build module operator",
+        "push module operator discard=True",
+    ]
+
+
 def test_the_pipeline_records_only_the_images_that_have_a_variable(tmp_path):
     """An adapter outside the recorded three is built and pushed, but the checks never read it."""
     settings = Settings(operator_repo=str(operator_checkout(tmp_path)))

@@ -12,7 +12,10 @@ and not how any one of them is built:
 
 Every stage returns the pipeline, so a whole run is one expression:
 
-    ImagePipeline(builders).build().push(discard=settings.remove_after_push)
+    ImagePipeline(builders).build().push()
+
+`build_and_push()` is the same run for the case that drops each local copy: it builds and
+pushes one image before starting the next, so no more than one is in the store at a time.
 
 The module operator is the one image whose build is not a plain engine call: its context
 is staged in a temp copy so the providers the operator has no RELATED_IMAGE_* variable
@@ -135,7 +138,11 @@ class ImagePipeline(Sequence[ImageBuilder]):
 
     Every stage returns the pipeline, so a command reads as one expression:
 
-        ImagePipeline(builders).build().push(discard=settings.remove_after_push)
+        ImagePipeline(builders).build().push()
+
+    `build_and_push()` interleaves those two stages per image, for a run that drops each
+    local copy once it is pushed: building them all first would hold every image in the
+    store at once, which is the disk such a run set out to free.
 
     `record()` is what a run writes down: the reference of every image that has an
     image-record variable, in the order the builders were given.
@@ -157,6 +164,18 @@ class ImagePipeline(Sequence[ImageBuilder]):
         """Build every image, in order."""
         for builder in self._builders:
             builder.build()
+        return self
+
+    def build_and_push(self, *, discard: bool = False) -> ImagePipeline:
+        """Build and push one image at a time, so only one is in the store at once.
+
+        A run that drops each local copy does it to free disk. Building every image first
+        and pushing them afterwards would hold all of them at once and reclaim nothing
+        until the last one was delivered.
+        """
+        for builder in self._builders:
+            builder.build()
+            builder.push(discard=discard)
         return self
 
     def require_present(self) -> ImagePipeline:

@@ -130,6 +130,71 @@ def test_skip_build_with_remove_after_push_is_refused(monkeypatch):
         images.images_all(settings)
 
 
+def images_all_without_a_cluster(monkeypatch):
+    """`images-all` with the cluster, registry and checkouts it would otherwise need."""
+    monkeypatch.setattr(images, "require_cluster", lambda settings: None)
+    monkeypatch.setattr(images, "require_operator_repo", lambda settings: None)
+    monkeypatch.setattr(images.registry, "ensure", lambda settings: None)
+    monkeypatch.setattr(images.registry, "configure_nodes", lambda settings: None)
+    monkeypatch.setattr(
+        images,
+        "registry_pipeline",
+        lambda settings: builders.ImagePipeline(
+            [
+                builders.AdapterImage(settings, "atif", "localhost:5005/evalhub/community-atif:dev"),
+                builders.AdapterImage(settings, "lighteval", "localhost:5005/evalhub/community-lighteval:dev"),
+            ]
+        ),
+    )
+
+
+def test_remove_after_push_delivers_one_image_at_a_time(monkeypatch, tmp_path):
+    """The option frees disk, so it must not build every image before pushing any."""
+    images_all_without_a_cluster(monkeypatch)
+    order: list[str] = []
+    monkeypatch.setattr(builders.ImagePipeline, "build", lambda self: order.append("build all"))
+    monkeypatch.setattr(builders.ImagePipeline, "push", lambda self, discard=False: order.append("push all"))
+    monkeypatch.setattr(
+        builders.ImagePipeline,
+        "build_and_push",
+        lambda self, discard=False: order.append(f"build_and_push discard={discard}"),
+    )
+    monkeypatch.setattr(images, "write_record", lambda settings, recorded: order.append("record"))
+    images.images_all(Settings(remove_after_push=True, images_env_file=str(tmp_path / "images.env")))
+    assert order == ["build_and_push discard=True", "record"]
+
+
+def test_the_default_flow_still_builds_every_image_before_pushing(monkeypatch, tmp_path):
+    """Without the option a failed build leaves the registry untouched, and that stays."""
+    images_all_without_a_cluster(monkeypatch)
+    order: list[str] = []
+    monkeypatch.setattr(builders.ImagePipeline, "build", lambda self: order.append("build all"))
+    monkeypatch.setattr(builders.ImagePipeline, "push", lambda self, discard=False: order.append("push all"))
+    monkeypatch.setattr(
+        builders.ImagePipeline,
+        "build_and_push",
+        lambda self, discard=False: order.append(f"build_and_push discard={discard}"),
+    )
+    monkeypatch.setattr(images, "write_record", lambda settings, recorded: order.append("record"))
+    images.images_all(Settings(images_env_file=str(tmp_path / "images.env")))
+    assert order == ["build all", "push all", "record"]
+
+
+def test_no_record_is_written_when_a_push_fails(monkeypatch, tmp_path):
+    """The record is what `deploy` and the checks read back: it names only a finished push."""
+    images_all_without_a_cluster(monkeypatch)
+    monkeypatch.setattr(builders.ImageBuilder, "build", lambda self: self.reference)
+
+    def refuse(self, *, discard=False):
+        raise HarnessError("the registry refused the push")
+
+    monkeypatch.setattr(builders.ImageBuilder, "push", refuse)
+    path = tmp_path / "images.env"
+    with pytest.raises(HarnessError, match="refused the push"):
+        images.images_all(Settings(remove_after_push=True, images_env_file=str(path)))
+    assert not path.exists()
+
+
 def test_the_preflight_validates_the_checkout_and_its_layout(tmp_path):
     """`check-operator-repo`, and the `up` that calls it, report the layout of a real checkout."""
     repo = operator_checkout(tmp_path)
