@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 100 1440 960" role="img" aria-labelledby="title desc">
+  <title id="title">k8s-tests end-to-end flow</title>
+  <desc id="desc">From source checkouts through the image pipeline to a Kind cluster running the TrustyAI operators and the checks.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#59636e"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0969da"/>
+    </marker>
+    <style>
+      /* The page supplies the background: no canvas rect, so the diagram sits on whatever
+         colour the README is rendered with. The panels and cards keep their own fills. */
+      .panel { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+      .card { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.5; }
+      .card-accent { fill: #ddf4ff; stroke: #0969da; stroke-width: 1.5; }
+      .card-green { fill: #dafbe1; stroke: #1a7f37; stroke-width: 1.5; }
+      .card-orange { fill: #fff1e5; stroke: #bc4c00; stroke-width: 1.5; }
+      .card-purple { fill: #fbefff; stroke: #8250df; stroke-width: 1.5; }
+      .section { fill: #59636e; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+      .heading { fill: #1f2328; font: 600 15px system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .mono { fill: #1f2328; font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .mono-sm { fill: #59636e; font: 400 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .body { fill: #1f2328; font: 400 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .muted { fill: #59636e; font: 400 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .step { fill: #0969da; font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .wire { stroke: #59636e; stroke-width: 1.75; fill: none; marker-end: url(#arrow); }
+      .wire-blue { stroke: #0969da; stroke-width: 1.75; fill: none; marker-end: url(#arrow-blue); }
+      .wire-dash { stroke: #8250df; stroke-width: 1.75; fill: none; stroke-dasharray: 6 5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <!-- 1. command chain -->
+  <text class="section" x="56" y="126">1 · THE RUN</text>
+
+  <g>
+    <rect class="card" x="56" y="142" width="232" height="86" rx="8"/>
+    <text class="mono" x="74" y="170">k8s-tests cluster</text>
+    <text class="body" x="74" y="192">Kind cluster, node containers,</text>
+    <text class="body" x="74" y="210">containerd registry mirror</text>
+  </g>
+  <g>
+    <rect class="card-accent" x="320" y="142" width="232" height="86" rx="8"/>
+    <text class="mono" x="338" y="170">k8s-tests images</text>
+    <text class="body" x="338" y="192">ImagePipeline.build()</text>
+    <text class="body" x="338" y="210">one class per image</text>
+  </g>
+  <g>
+    <rect class="card" x="584" y="142" width="232" height="86" rx="8"/>
+    <text class="mono" x="602" y="170">k8s-tests load</text>
+    <text class="body" x="602" y="192">save + kind load</text>
+    <text class="body" x="602" y="210">image-archive per image</text>
+  </g>
+  <g>
+    <rect class="card" x="848" y="142" width="232" height="86" rx="8"/>
+    <text class="mono" x="866" y="170">k8s-tests deploy</text>
+    <text class="body" x="866" y="192">module operator → module CR</text>
+    <text class="body" x="866" y="210">→ workload operator</text>
+  </g>
+  <g>
+    <rect class="card" x="1112" y="142" width="232" height="86" rx="8"/>
+    <text class="mono" x="1130" y="170">k8s-tests test</text>
+    <text class="body" x="1130" y="192">fixtures create the operands,</text>
+    <text class="body" x="1130" y="210">sections check them</text>
+  </g>
+
+  <path class="wire" d="M 288 185 L 314 185"/>
+  <path class="wire" d="M 552 185 L 578 185"/>
+  <path class="wire" d="M 816 185 L 842 185"/>
+  <path class="wire" d="M 1080 185 L 1106 185"/>
+
+  <!-- 2. image pipeline detail -->
+  <rect class="panel" x="56" y="270" width="1328" height="370" rx="12"/>
+  <text class="section" x="76" y="300">2 · IMAGES IN DETAIL</text>
+  <text class="heading" x="76" y="322">One abstract shape, one class per image, one pipeline that runs them</text>
+
+  <!-- abstract class -->
+  <rect class="card-purple" x="76" y="340" width="340" height="280" rx="8"/>
+  <text class="mono" x="96" y="370">ImageBuilder</text>
+  <text class="mono-sm" x="250" y="370">«abstract»</text>
+  <line x1="96" y1="384" x2="396" y2="384" stroke="#d0d7de" stroke-width="1.5"/>
+  <text class="mono-sm" x="96" y="408">checkout() -&gt; Path</text>
+  <text class="mono-sm" x="96" y="430">context() -&gt; BuildContext</text>
+  <text class="mono-sm" x="96" y="452">reference: str</text>
+  <text class="mono-sm" x="96" y="474">record: str</text>
+  <line x1="96" y1="488" x2="396" y2="488" stroke="#d0d7de" stroke-width="1.5"/>
+  <text class="muted" x="96" y="508">inherited by every image:</text>
+  <text class="mono-sm" x="96" y="530">build()  → engine.build(...)</text>
+  <text class="mono-sm" x="96" y="552">push()   → registry.push(...)</text>
+  <text class="mono-sm" x="96" y="574">remove() → engine.rmi(...)</text>
+  <text class="mono-sm" x="96" y="596">present() / require_present()</text>
+
+  <!-- concrete builders, row 1 -->
+  <g>
+    <rect class="card-accent" x="440" y="340" width="288" height="86" rx="8"/>
+    <text class="mono" x="458" y="368">WorkloadOperatorImage</text>
+    <text class="mono-sm" x="458" y="390">OPERATOR_REPO/Dockerfile</text>
+    <text class="mono-sm" x="458" y="410">record: WORKLOAD_IMG</text>
+  </g>
+  <g>
+    <rect class="card-accent" x="752" y="340" width="288" height="86" rx="8"/>
+    <text class="mono" x="770" y="368">ModuleOperatorImage</text>
+    <text class="mono-sm" x="770" y="390">trustyai-operator-module/</text>
+    <text class="mono-sm" x="770" y="410">MODULE_IMG · params.env staged</text>
+  </g>
+  <g>
+    <rect class="card-green" x="1064" y="340" width="288" height="86" rx="8"/>
+    <text class="mono" x="1082" y="368">EvalHubImage</text>
+    <text class="mono-sm" x="1082" y="390">EVALHUB_REPO/Containerfile</text>
+    <text class="mono-sm" x="1082" y="410">record: EVALHUB_IMG</text>
+  </g>
+
+  <!-- concrete builders, row 2 -->
+  <g>
+    <rect class="card-green" x="440" y="450" width="288" height="86" rx="8"/>
+    <text class="mono" x="458" y="478">AdapterImage(adapter)</text>
+    <text class="mono-sm" x="458" y="500">EVALHUB_CONTRIB_REPO/adapters/</text>
+    <text class="mono-sm" x="458" y="520">records ATIF / INSPECT / LIGHTEVAL</text>
+  </g>
+  <g>
+    <rect class="card-orange" x="752" y="450" width="288" height="86" rx="8"/>
+    <text class="mono" x="770" y="478">LmesJobImage</text>
+    <text class="mono-sm" x="770" y="500">LMES_REPO/Dockerfile.lmes-job</text>
+    <text class="mono-sm" x="770" y="520">record: LMES_IMG</text>
+  </g>
+  <g>
+    <rect class="card" x="1064" y="450" width="288" height="86" rx="8"/>
+    <text class="mono" x="1082" y="478">selected per run</text>
+    <text class="mono-sm" x="1082" y="500">layout → operators</text>
+    <text class="mono-sm" x="1082" y="520">ADAPTERS → adapters, lmes</text>
+  </g>
+
+  <!-- pipeline bar -->
+  <rect class="card-accent" x="440" y="565" width="912" height="55" rx="8"/>
+  <text class="mono" x="460" y="588">ImagePipeline([WorkloadOperatorImage, ModuleOperatorImage, …])</text>
+  <text class="mono-sm" x="460" y="608">.build()  →  .push(discard=REMOVE_AFTER_PUSH)  →  .record()</text>
+
+  <path class="wire-blue" d="M 584 536 L 584 560"/>
+  <path class="wire-blue" d="M 896 536 L 896 560"/>
+  <path class="wire-blue" d="M 1208 536 L 1208 560"/>
+
+  <!-- 3. deploy and run -->
+  <rect class="panel" x="56" y="670" width="1328" height="290" rx="12"/>
+  <text class="section" x="76" y="700">3 · DEPLOY AND RUN</text>
+  <text class="heading" x="76" y="722">The built images become the module operator, the workload operator, and the operands the checks use</text>
+
+  <g>
+    <rect class="card-accent" x="76" y="740" width="236" height="92" rx="8"/>
+    <text class="mono" x="94" y="768">module operator</text>
+    <text class="body" x="94" y="790">Deployment: MODULE_IMG</text>
+    <text class="body" x="94" y="810">RELATED_IMAGE_* passed through</text>
+  </g>
+  <g>
+    <rect class="card-purple" x="332" y="740" width="236" height="92" rx="8"/>
+    <text class="mono" x="350" y="768">TrustyAI module CR</text>
+    <text class="body" x="350" y="790">default-trustyai, built in Python</text>
+    <text class="body" x="350" y="810">enabledServices: TAS, LMES, …</text>
+  </g>
+  <g>
+    <rect class="card-accent" x="588" y="740" width="236" height="92" rx="8"/>
+    <text class="mono" x="606" y="768">workload operator</text>
+    <text class="body" x="606" y="790">WORKLOAD_IMG, Deployment</text>
+    <text class="body" x="606" y="810">rendered from the module image</text>
+  </g>
+  <g>
+    <rect class="card-green" x="844" y="740" width="236" height="92" rx="8"/>
+    <text class="mono" x="862" y="768">operands</text>
+    <text class="body" x="862" y="790">EvalHub, TrustyAIService, jobs</text>
+    <text class="body" x="862" y="810">created by the fixtures</text>
+  </g>
+  <g>
+    <rect class="card" x="1100" y="740" width="236" height="92" rx="8"/>
+    <text class="mono" x="1118" y="768">checks</text>
+    <text class="body" x="1118" y="790">pytest sections, against a live</text>
+    <text class="body" x="1118" y="810">cluster; HTML + JUnit report</text>
+  </g>
+
+  <path class="wire" d="M 312 786 L 326 786"/>
+  <path class="wire" d="M 568 786 L 582 786"/>
+  <path class="wire" d="M 824 786 L 838 786"/>
+  <path class="wire" d="M 1080 786 L 1094 786"/>
+
+  <text class="muted" x="76" y="864">Before any of it runs: namespace</text>
+  <text class="mono-sm" x="262" y="864">system</text>
+  <text class="muted" x="312" y="864">; the external CRDs the operators expect (Route, Prometheus, ServiceMonitor, and</text>
+  <text class="muted" x="76" y="886">InferenceService when the release still watches it); and the webhook and metrics TLS secrets Kind cannot issue.</text>
+  <text class="muted" x="76" y="914">Each stage is also a command: cluster, images, load, deploy, test. Nothing below the operators is a manifest — the suite creates it.</text>
+
+  <!-- 4. registry alternative -->
+  <rect class="panel" x="56" y="984" width="1328" height="66" rx="12"/>
+  <text class="section" x="76" y="1008">OR, WITHOUT THE LOAD STEP</text>
+  <text class="mono" x="76" y="1032">k8s-tests up-registry</text>
+  <path class="wire-dash" d="M 290 1027 L 330 1027"/>
+  <text class="body" x="342" y="1032">images-all builds the same pipeline, pushes to registry:2 on 127.0.0.1:5005, writes reports/images.env</text>
+  <path class="wire-dash" d="M 1050 1027 L 1090 1027"/>
+  <text class="mono" x="1102" y="1032">deploy-registry</text>
+  <text class="body" x="1240" y="1032">→ nodes pull</text>
+</svg>
