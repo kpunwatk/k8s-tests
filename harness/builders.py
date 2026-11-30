@@ -329,6 +329,49 @@ class LmesJobImage(ImageBuilder):
         yield BuildContext(repo, repo / LMES_DOCKERFILE, ("--build-arg", f"TARGETARCH={architecture}"))
 
 
+#: The file the operator's NeMo Guardrails server image is built from. The checkout's plain
+#: `Dockerfile` is the upstream library's image, which serves `/config` and starts a different
+#: entrypoint, so the operator's `/app/config/<name>` contract is not there.
+NEMO_CONTAINERFILE = "Dockerfile.server"
+
+
+class NemoImage(ImageBuilder):
+    """The NeMo Guardrails server the operator deploys, built from NEMO_REPO's `Dockerfile.server`."""
+
+    label = "NeMo Guardrails server"
+    field = "nemo_img"
+    record = "NEMO_IMG"
+
+    def checkout(self) -> Path:
+        repo = require_checkout(self.settings.nemo_repo, "NEMO_REPO")
+        containerfile = repo / NEMO_CONTAINERFILE
+        if not containerfile.is_file():
+            raise HarnessError(
+                f"missing {containerfile}: NEMO_REPO must be a checkout that has {NEMO_CONTAINERFILE}, the "
+                "image the operator deploys. The upstream NVIDIA Dockerfile serves a different config root and "
+                "would not satisfy the operator's contract."
+            )
+        return repo
+
+    @contextmanager
+    def context(self) -> Iterator[BuildContext]:
+        repo = self.checkout()
+        yield BuildContext(repo, repo / NEMO_CONTAINERFILE)
+
+
+def pinned_reference(reference: str) -> bool:
+    """Whether a reference names a digest or a tag other than `latest`.
+
+    Kubernetes defaults the pull policy of a tagless or `:latest` image to `Always`, so the kubelet
+    asks a registry for it; an image that only `kind load` put on the node cannot satisfy that.
+    """
+    last = reference.rsplit("/", 1)[-1]
+    if "@" in last:
+        return True
+    _, colon, tag = last.partition(":")
+    return bool(colon) and tag not in ("", "latest")
+
+
 def require_checkout(path: str, name: str) -> Path:
     """A checkout a build starts from, checked before anything is built."""
     if not path:

@@ -50,6 +50,35 @@ def test_an_image_the_deploy_does_not_use_is_dropped_from_the_record(tmp_path):
     assert kept == ["WORKLOAD_IMG=localhost:5005/trustyai-service-operator:dev"]
 
 
+def test_a_kept_record_gains_the_nemo_image_the_deploy_uses(tmp_path):
+    path = tmp_path / "images.env"
+    path.write_text("WORKLOAD_IMG=localhost/trustyai-service-operator:dev\n")
+    settings = Settings(
+        images_env_file=str(path),
+        workload_img="localhost/trustyai-service-operator:dev",
+        nemo_img="localhost/nemo-guardrails-server:dev",
+    )
+    lines = deploy.with_deployed_values(settings, deploy.keep_used_images(settings))
+    assert [line for line in lines if line.startswith("NEMO_IMG=")] == ["NEMO_IMG=localhost/nemo-guardrails-server:dev"]
+    assert [line for line in lines if line.startswith("WORKLOAD_IMG=")] == [
+        "WORKLOAD_IMG=localhost/trustyai-service-operator:dev"
+    ]
+
+
+def test_a_kept_record_names_the_nemo_image_the_deploy_uses_not_the_old_one(tmp_path):
+    path = tmp_path / "images.env"
+    path.write_text(
+        "WORKLOAD_IMG=localhost/trustyai-service-operator:dev\nNEMO_IMG=localhost/nemo-guardrails-server:old\n"
+    )
+    settings = Settings(
+        images_env_file=str(path),
+        workload_img="localhost/trustyai-service-operator:dev",
+        nemo_img="localhost/nemo-guardrails-server:dev",
+    )
+    lines = deploy.with_deployed_values(settings, deploy.keep_used_images(settings))
+    assert [line for line in lines if line.startswith("NEMO_IMG=")] == ["NEMO_IMG=localhost/nemo-guardrails-server:dev"]
+
+
 def test_a_record_with_nothing_left_is_removed(tmp_path):
     path = tmp_path / "images.env"
     path.write_text("LMES_IMG=localhost:5005/evalhub/community-lmes:dev\n")
