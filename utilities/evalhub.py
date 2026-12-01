@@ -643,12 +643,15 @@ def wait_for_rollout(
     namespace: str,
     timeout: int = DEFAULT_WAIT_TIMEOUT,
     interval: int = 5,
+    core_client: client.CoreV1Api | None = None,
 ) -> client.V1Deployment:
     """Wait until a Deployment serves the template the operator wrote last.
 
     A rollout is only this Deployment's once the controller has observed the generation
     the operator bumped, so checking `available_replicas` alone can be satisfied by the
-    Pod that is on its way out.
+    Pod that is on its way out. `core_client` is what lets the helper below see those
+    Pods at all: without it a Deployment reports itself available while an old one is
+    still terminating, and a caller that talks to its Service next can be served by it.
     """
     deadline = time.monotonic() + timeout
     while True:
@@ -658,7 +661,12 @@ def wait_for_rollout(
         if observed >= generation:
             remaining = max(1, int(deadline - time.monotonic()))
             return wait_for_deployment_available(
-                apps_client, name=name, namespace=namespace, timeout=remaining, interval=interval
+                apps_client,
+                name=name,
+                namespace=namespace,
+                timeout=remaining,
+                interval=interval,
+                core_client=core_client,
             )
         if time.monotonic() >= deadline:
             pytest.fail(
@@ -755,7 +763,7 @@ def enable_providers(
         wait_for_provider_pods(core_client, apps_client, name, namespace, missing, timeout=timeout, interval=interval)
         # The Pod is the evidence the provider is mounted; this is the rest of the rollout,
         # so a check that calls the API next cannot be served by a Pod on its way out.
-        wait_for_rollout(apps_client, name, namespace, timeout=timeout, interval=interval)
+        wait_for_rollout(apps_client, name, namespace, timeout=timeout, interval=interval, core_client=core_client)
     return [*providers_now, *missing]
 
 
