@@ -148,6 +148,9 @@ def mteb_provider_image(core_client: client.CoreV1Api, namespace: str, mteb_enab
     command that builds and deploys (`up`, `up-registry`) stages a patched copy of the
     template and bakes it in. The section fails here rather than silently exercising the
     operator's pin, whose behaviour is not what the checks assert.
+
+    Returns the image the provider runs - this run's build, or the pin `MTEB_ALLOW_PINNED_IMAGE`
+    was set to accept - or None when `MTEB_IMG` is unset and the pin is what is under test.
     """
     image = os.environ.get("MTEB_IMG", "").strip()
     # The operator's own namespace: its ConfigMaps carry the provider label, the copies it
@@ -168,7 +171,10 @@ def mteb_provider_image(core_client: client.CoreV1Api, namespace: str, mteb_enab
             pytrace=False,
         )
     LOGGER.info("the mteb provider runs %s (%s/%s)", running, namespace, config_map)
-    return image
+    # What the provider accepted, not what this run asked for: under MTEB_ALLOW_PINNED_IMAGE
+    # the two differ, and returning the request would make the API check below compare the
+    # pin it serves against an image the section was told to accept instead.
+    return running
 
 
 @pytest.fixture(scope="module")
@@ -242,7 +248,7 @@ def test_the_api_lists_the_provider_with_the_image_under_test(
     evalhub_tenant_namespace: str,
     mteb_provider_image: str | None,
 ) -> None:
-    """The instance mounted the provider, and the adapter image is the one this run built."""
+    """The instance mounted the provider, and the API serves the image the provider accepted."""
     headers = api_headers(evalhub_tenant_token, evalhub_tenant_namespace)
     listed = {(entry.get("resource") or {}).get("id"): entry for entry in providers(evalhub_api_base, headers)}
     assert PROVIDER_NAME in listed, f"the instance does not list {PROVIDER_NAME}: {sorted(listed)}"
@@ -251,9 +257,9 @@ def test_the_api_lists_the_provider_with_the_image_under_test(
     assert BENCHMARK_ID in benchmarks, f"the {PROVIDER_NAME} provider does not serve {BENCHMARK_ID}: {benchmarks}"
     if mteb_provider_image is None:
         pytest.skip("MTEB_IMG is unset; the provider runs the operator's pinned image")
-    running = ((provider.get("runtime") or {}).get("k8s") or {}).get("image")
-    assert running == mteb_provider_image, (
-        f"the API serves {PROVIDER_NAME} from {running}, not the image this run built ({mteb_provider_image})"
+    served = ((provider.get("runtime") or {}).get("k8s") or {}).get("image")
+    assert served == mteb_provider_image, (
+        f"the API serves {PROVIDER_NAME} from {served}, not the image the provider config names ({mteb_provider_image})"
     )
 
 
