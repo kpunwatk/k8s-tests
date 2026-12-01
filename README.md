@@ -649,6 +649,13 @@ k8s-tests test --section all                  # every section, the adapters incl
 k8s-tests test --select '-m adapters'         # the same selection, into the usual report
 ```
 
+An adapter with a section of its own also has a flag: `--adapter-atif` and `--adapter-mteb`
+are the short spellings of `--section adapters-atif` and `--section adapters-mteb`, and
+write the same report. The flags are generated from the section list, so an adapter with
+no section of its own (CLEAR, RAGAS, ...) has none: there is nothing for it to run yet.
+One adapter per run - two adapter flags, or a flag beside `--section`, is refused rather
+than silently narrowed.
+
 ## ATIF adapter: manifests, provenance, unscored jobs and version range
 
 `tests/evalhub/test_evalhub_atif.py` is its own section because it has to build the
@@ -747,6 +754,7 @@ k8s-tests --adapters atif --atif-img localhost/evalhub/community-atif:dev up   #
 k8s-tests test --section adapters-atif                              # reads that image back from the record
 k8s-tests --adapters atif images-all && k8s-tests deploy-registry   # build and push this adapter, recording ATIF_IMG
 k8s-tests test --section adapters-atif                              # only this section, into reports/adapters-atif.html
+k8s-tests test --adapter-atif                                       # the same run, by adapter name
 k8s-tests test --select '-m atif' --keep-resources                  # leave the jobs and their pods behind
 ```
 
@@ -796,6 +804,7 @@ k8s-tests --adapters mteb --mteb-img localhost/evalhub/community-mteb:dev up   #
 k8s-tests test --section adapters-mteb                             # reads that image back from the record
 k8s-tests --adapters mteb images-all && k8s-tests deploy-registry  # build and push this adapter, recording MTEB_IMG
 k8s-tests test --section adapters-mteb                             # only this section, into reports/adapters-mteb.html
+k8s-tests test --adapter-mteb                                      # the same run, by adapter name
 k8s-tests test --select '-m mteb' --keep-resources                 # leave the job and its pod behind
 ```
 
@@ -1059,6 +1068,7 @@ k8s-tests test --section generation                         # just the collectio
 k8s-tests test --section image-pull-grace                   # just the ten-minute image-pull grace case (slow, own report block)
 k8s-tests test --section adapters                           # just the adapter jobs (slow, own report)
 k8s-tests test --section adapters-mteb                      # just the MTEB adapter (slow, own report)
+k8s-tests test --adapter-mteb                               # the same, by adapter name
 k8s-tests test --section lmeval                             # just the LMEvalJob checks
 k8s-tests test --section isvc-free                          # just the no-serving-API install
 k8s-tests test --section tas-payload                        # the payload capture on an installed API

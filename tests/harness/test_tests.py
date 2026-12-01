@@ -47,6 +47,15 @@ def test_the_adapters_section_writes_its_own_report():
     assert report == Settings().adapters_report_path
 
 
+def test_the_adapter_flags_cover_the_adapter_sections():
+    """Every `adapters-<name>` section is an `--adapter-<name>` flag, and nothing else is."""
+    sections = tests.adapter_sections()
+    assert sections["mteb"] == "adapters-mteb"
+    assert sections["atif"] == "adapters-atif"
+    assert set(sections.values()) <= set(tests.SECTIONS)
+    assert not [section for section in sections.values() if not section.startswith("adapters-")]
+
+
 def test_the_mteb_section_writes_its_own_report():
     _, report = tests.pytest_arguments(Settings(), section="adapters-mteb", marker=None, select=(), report=None)
     assert report == Settings().adapters_mteb_report_path

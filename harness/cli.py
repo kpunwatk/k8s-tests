@@ -80,6 +80,48 @@ def _setting_params(hidden: bool = False) -> list[click.Option]:
     return [_setting_param(setting, hidden=hidden) for setting in SETTINGS]
 
 
+def adapter_flags() -> dict[str, str]:
+    """The `--adapter-<name>` parameters, keyed by the name click gives them, with their section."""
+    return {f"adapter_{name.replace('-', '_')}": section for name, section in test_ops.adapter_sections().items()}
+
+
+def _adapter_params() -> list[click.Option]:
+    """One `--adapter-<name>` flag per adapter that has a section of its own.
+
+    The flag is the short spelling of the section: `--adapter-mteb` runs what
+    `--section adapters-mteb` runs, into the same report, so neither spelling can drift
+    from the other.
+    """
+    return [
+        click.Option(
+            [f"--adapter-{name}"],
+            is_flag=True,
+            default=False,
+            help=f"run only the {name} adapter, the same as --section {section}",
+        )
+        for name, section in test_ops.adapter_sections().items()
+    ]
+
+
+def section_for(section: str | None, adapter: dict[str, bool]) -> str:
+    """The section a `test` run asked for, from `--section` or an `--adapter-<name>` flag.
+
+    One adapter per run: two of them would need a marker expression and a report the two
+    sections do not share, which is what `--section adapters` is for.
+    """
+    chosen = [
+        (f"--adapter-{name}", chosen_section)
+        for name, chosen_section in test_ops.adapter_sections().items()
+        if adapter.get(f"adapter_{name.replace('-', '_')}")
+    ]
+    if len(chosen) > 1:
+        flags = ", ".join(flag for flag, _ in chosen)
+        raise click.UsageError(f"{flags} name more than one adapter; run one at a time, or use --section adapters")
+    if chosen and section:
+        raise click.UsageError("--adapter-<name> already picks the section; drop --section")
+    return chosen[0][1] if chosen else (section or "standard")
+
+
 class SettingsCommand(click.Command):
     """A command that takes the settings too, so a flag works on either side of its name."""
 
@@ -236,13 +278,12 @@ def logs(settings: Settings) -> None:
     cluster_ops.logs(settings)
 
 
-@cli.command()
+@cli.command(params=_adapter_params())
 @click.option(
     "--section",
     type=click.Choice(test_ops.SECTIONS),
-    default="standard",
-    show_default=True,
-    help="which section of the checks to run",
+    default=None,
+    help="which section of the checks to run (default: standard)",
 )
 @click.option("-m", "--marker", metavar="EXPRESSION", help="a pytest marker expression, used instead of the section's")
 @click.option(
@@ -263,22 +304,25 @@ def logs(settings: Settings) -> None:
 @click.pass_obj
 def test(
     settings: Settings,
-    section: str,
+    section: str | None,
     marker: str | None,
     select: tuple[str, ...],
     report: str | None,
     keep_resources: bool,
     chaos: bool,
+    **adapter: bool,
 ) -> None:
     """Run the checks, and write an HTML report.
 
     The default section runs every check except the adapters; `--section adapters` runs
-    only those, into their own report, because each one submits a real benchmark.
+    only those, into their own report, because each one submits a real benchmark. An
+    adapter with a section of its own has a flag too: `--adapter-mteb` is the short
+    spelling of `--section adapters-mteb`.
     """
     sys.exit(
         test_ops.run_tests(
             settings,
-            section=section,
+            section=section_for(section, adapter),
             marker=marker,
             select=select,
             report=report,
