@@ -27,6 +27,7 @@ SECTIONS = (
     "all",
     "adapters",
     "adapters-atif",
+    "adapters-mteb",
     "evalhub",
     "image-pull-grace",
     "generation",
@@ -56,6 +57,11 @@ def section_marker(section: str, settings: Settings) -> str | None:
             # Kind cluster's time, so they are never part of the default run either.
             # The marker is `atif`: `-m` reads a hyphen as subtraction.
             return "atif"
+        case "adapters-mteb":
+            # The MTEB checks pull a large adapter image and download an embedding model
+            # and a dataset from the Hub, so they are minutes of a Kind cluster's time
+            # and need egress; `mteb` is the marker, for the same reason as `atif`.
+            return "mteb"
         case "evalhub":
             return f"evalhub and not {adapters} and not image_pull_grace"
         case "image-pull-grace":
@@ -94,6 +100,7 @@ def pytest_arguments(
     section_report = {
         "adapters": settings.adapters_report_file,
         "adapters-atif": settings.adapters_atif_report_file,
+        "adapters-mteb": settings.adapters_mteb_report_file,
     }
     target = Path(report or (section_report.get(section) if not tokens else None) or settings.report_file)
 

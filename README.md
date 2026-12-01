@@ -300,6 +300,7 @@ Every one is a flag and an environment variable; `k8s-tests --help` lists them a
 | `WORKLOAD_IMG` | `localhost/trustyai-service-operator:dev` | Workload operator image reference |
 | `MODULE_IMG` | `localhost/trustyai-operator-module:dev` | Module operator image reference |
 | `ATIF_IMG` | *(empty)* | ATIF adapter image the adapters-atif section points EvalHub's provider at; empty keeps the operator's pin |
+| `MTEB_IMG` | *(empty)* | MTEB adapter image the adapters-mteb section points EvalHub's provider at; empty keeps the operator's pin |
 | `MLFLOW_IMG` | *(empty)* | MLflow tracking server the adapters-atif section deploys; empty uses `ghcr.io/mlflow/mlflow:v3.1.0` |
 | `EVALHUB_IMG` | *(empty)* | EvalHub operand image; empty keeps the operator's own pin (`quay.io/evalhub/evalhub:latest`) |
 | `TRUSTYAI_SERVICE_IMG` | `quay.io/trustyai/trustyai-service:latest` | TrustyAI service operand image, passed through `RELATED_IMAGE_ODH_TRUSTYAI_SERVICE_PY_IMAGE`; set it to a build under test |
@@ -749,6 +750,55 @@ k8s-tests test --section adapters-atif                              # only this 
 k8s-tests test --select '-m atif' --keep-resources                  # leave the jobs and their pods behind
 ```
 
+## MTEB adapter: an embedding benchmark, built from the checkout
+
+`tests/evalhub/test_evalhub_mteb.py` is the MTEB adapter's own section. MTEB is the one
+adapter that brings its own model: the job names a Hugging Face sentence-transformers
+model, and the adapter downloads it, fetches the task's dataset from the Hub and scores
+the pair locally. The `model.url` the API requires for a job that is not pre-recorded data
+is never called, so the section names a reserved `.invalid` host rather than deploying an
+emulator nothing would talk to.
+
+The section submits one task, `STS12`, from the provider's `mteb_sts` preset - the preset
+alone would run eight - as the job's `parameters.tasks`, and asserts that:
+
+- the instance lists the `mteb` provider, serves `mteb_sts`, and serves it from the image
+  this run built (`MTEB_IMG`), not from the operator's pin;
+- the API accepts the job with exactly that benchmark, provider and task;
+- the job and the benchmark reach `completed`;
+- the result carries the task's own hierarchical metrics - `STS12.test.main_score` among
+  them, in `[0, 1]`, with its Spearman correlation - which only exist if the model loaded,
+  the dataset arrived and MTEB actually scored it;
+- the job records the embedding model it evaluated, rather than an endpoint.
+
+There is no assertion on a `test` block, deliberately: MTEB names its metrics
+`<task>.<split>.<metric>` (`STS12.test.main_score`) while the provider config asks for a
+flat `main_score`, and EvalHub matches primary-score metrics by exact name - so it omits
+the block with a logged warning rather than scoring the wrong number. The section asserts
+what the adapter reported.
+
+`MTEB_IMG` works the way `ATIF_IMG` does, for the same reason:
+`evalhub-provider-mteb-image` has no `RELATED_IMAGE_*` variable, so setting `MTEB_IMG` on
+any command that builds and deploys (`up`, `up-registry`) stages a patched copy of the
+module operator's `manifests-template`, rewrites `params.env` (and the provider's
+`image_pull_policy`, when the image was loaded rather than pushed) and builds from it. The
+fixture verifies that the provider really runs that image and fails with the remediation
+rather than quietly exercising the pin; `MTEB_ALLOW_PINNED_IMAGE=1` tests the pin on
+purpose.
+
+`MTEB_MODEL_NAME` picks the embedding model; the default is
+`sentence-transformers/all-MiniLM-L6-v2`. The job downloads both the model and the dataset,
+so the section needs egress to the Hub and is minutes of a Kind cluster's time from a cold
+start - the reason it is opt-in, into its own report:
+
+```sh
+k8s-tests --adapters mteb --mteb-img localhost/evalhub/community-mteb:dev up   # build + load it into Kind, no registry
+k8s-tests test --section adapters-mteb                             # reads that image back from the record
+k8s-tests --adapters mteb images-all && k8s-tests deploy-registry  # build and push this adapter, recording MTEB_IMG
+k8s-tests test --section adapters-mteb                             # only this section, into reports/adapters-mteb.html
+k8s-tests test --select '-m mteb' --keep-resources                 # leave the job and its pod behind
+```
+
 ## Collection generation authorization
 
 `tests/evalhub/test_evalhub_collection_generation.py` covers the authorization
@@ -986,6 +1036,7 @@ operators.
 | `tests/evalhub/test_evalhub_benchmark.py` | a benchmark job: the API accepts a job for `arc_easy` with `num_examples: 1` against the emulator or `MODEL_URL`, it reaches `completed`, its results carry the benchmark id, provider and numeric metrics, and - against the emulator - the emulator saw the tenant Secret's token (or `MODEL_KEY`) on a `/v1` request |
 | `tests/evalhub/test_evalhub_adapters.py` | the EvalHub adapters section (opt-in, `k8s-tests test --section adapters`): each benchmark in its table - currently `ethics_cm` of `lm_evaluation_harness`, with `num_examples: 1` against the emulator or `MODEL_URL` - is accepted as the job's only benchmark, reaches `completed`, reports the benchmark, provider, numeric metrics and the `acc` its provider scores it on, turns its pass criteria into a test outcome, and - against the emulator - the emulator authenticated the model requests it made |
 | `tests/evalhub/test_evalhub_atif.py` | the ATIF adapter section (opt-in, `k8s-tests test --section adapters-atif`): it deploys an MLflow tracking server and a stub judge, points the instance at MLflow, publishes a generated NeMo Gym export onto a claim, and asserts that the manifest drives discovery and its entry count, that the run's report keeps the manifest indices, digest verdict and the producer's `extra`, that a digest mismatch fails naming the file or withholds the score depending on `partial_result_policy`, that an unscored job publishes no `atif_overall_score` and reports `atif_complete: false`, that an empty manifest and an undeclared root field are invalid input, that ATIF-v1.6 still scores and ATIF-v1.9 fails naming the supported range |
+| `tests/evalhub/test_evalhub_mteb.py` | the MTEB adapter section (opt-in, `k8s-tests test --section adapters-mteb`): MTEB loads its embedding model itself, so the job names a sentence-transformers model and the API's required `model.url` is never called; the instance is given the `mteb` provider and must serve it from the image this run built (`MTEB_IMG`); the `STS12` task from the `mteb_sts` preset is accepted as the job's only benchmark, reaches `completed`, reports the task's hierarchical metrics (`STS12.test.main_score` with its Spearman correlation, which only exist if the model and dataset were fetched and scored), records the embedding model it evaluated. It asserts no `test` block on purpose: the provider config asks for a flat `main_score` while the adapter reports `<task>.<split>.<metric>`, and EvalHub matches primary-score metrics by exact name |
 | `tests/evalhub/test_evalhub_job_failure_reconciler.py` | the evaluation-job failure reconciler: an adapter image that cannot be pulled is reported by the operator instead of hanging - a malformed image reference fails within minutes naming `InvalidImageName` (3.6 on, part of the default run), and a nonexistent tag stays `pending` through the ten-minute grace [trustyai-service-operator#1139](https://github.com/trustyai-explainability/trustyai-service-operator/pull/1139) added and then fails with `ImagePullBackOff` in the benchmark's error message (3.7 on, own section `k8s-tests test --section image-pull-grace` because it waits out the grace, about 12 minutes); both leave the Kubernetes Job labelled `evaluation-phase=Failed` with `evalhub-failure-reported=true`, a Kind-only fixture teaches the operator's callback client the instance certificate, and `--keep-resources` keeps the job with its pod and adapter logs and its provider |
 | `tests/evalhub/test_evalhub_collection_generation.py` | the authorization `trustyai-service-operator#1131` added for the collection generation API: the mounted policy maps `POST /api/v1/evaluations/collections/generation` to `evaluations create` and `GET`/`DELETE .../generation/{id}` to `evaluations` `{{.FromMethod}}`, each declared once with the `X-Tenant` rewrite and ahead of the generic `/api/v1/evaluations/collections/*` entry that also maps `get` and `delete`; the removed `.../generation/models` path has no mapping; the pod template's `auth.yaml` digest describes the policy the container mounts; the tenant-user Role grants `evaluations` `get`/`create`/`delete` and no collection write; and, as an identity granted exactly those rules, all three paths answer through the proxy (not `401`/`403`), need a token, and are refused when `X-Tenant` names a namespace the identity has no grant in |
 | `tests/lmeval/test_lmeval_network_policy.py` | an `LMEvalJob`: the operator creates one NetworkPolicy, owned by the job, admitting no ingress and one allow-all egress rule, selecting the Pod on the identity labels it also stamps there; taking any of the four identity labels off the Pod is repaired (also for a completed job, where only the Pod watch is left to trigger it); editing the policy's rules is repaired while an annotation the operator does not own is kept; and deleting the policy brings a replacement with a new UID rather than reviving the old one |
@@ -1007,6 +1058,7 @@ k8s-tests test --section evalhub                            # all EvalHub checks
 k8s-tests test --section generation                         # just the collection generation authorization
 k8s-tests test --section image-pull-grace                   # just the ten-minute image-pull grace case (slow, own report block)
 k8s-tests test --section adapters                           # just the adapter jobs (slow, own report)
+k8s-tests test --section adapters-mteb                      # just the MTEB adapter (slow, own report)
 k8s-tests test --section lmeval                             # just the LMEvalJob checks
 k8s-tests test --section isvc-free                          # just the no-serving-API install
 k8s-tests test --section tas-payload                        # the payload capture on an installed API

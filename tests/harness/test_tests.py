@@ -16,6 +16,7 @@ from harness.shell import HarnessError
         ("all", None),
         ("adapters", "adapters"),
         ("adapters-atif", "atif"),
+        ("adapters-mteb", "mteb"),
         ("evalhub", "evalhub and not adapters and not image_pull_grace"),
         ("image-pull-grace", "image_pull_grace"),
         ("generation", "evalhub and generation"),
@@ -44,6 +45,11 @@ def test_the_standard_section_writes_the_main_report():
 def test_the_adapters_section_writes_its_own_report():
     _, report = tests.pytest_arguments(Settings(), section="adapters", marker=None, select=(), report=None)
     assert report == Settings().adapters_report_path
+
+
+def test_the_mteb_section_writes_its_own_report():
+    _, report = tests.pytest_arguments(Settings(), section="adapters-mteb", marker=None, select=(), report=None)
+    assert report == Settings().adapters_mteb_report_path
 
 
 def test_a_report_named_outright_wins():
@@ -114,6 +120,13 @@ def test_a_deployed_record_supplies_the_adapter_image_once(tmp_path):
     path = stamped_record(tmp_path, {"ATIF_IMG": "localhost/evalhub/community-atif:dev"})
     settings = tests.settings_for_run(Settings(images_env_file=str(path)))
     assert settings.atif_img == "localhost/evalhub/community-atif:dev"
+
+
+def test_a_deployed_record_supplies_the_mteb_image_too(tmp_path):
+    """`up --mteb-img X` then `test --section adapters-mteb` verifies the image it built."""
+    path = stamped_record(tmp_path, {"MTEB_IMG": "localhost/evalhub/community-mteb:dev"})
+    settings = tests.settings_for_run(Settings(images_env_file=str(path)))
+    assert settings.mteb_img == "localhost/evalhub/community-mteb:dev"
 
 
 def test_an_explicit_image_still_wins_over_the_record(tmp_path):

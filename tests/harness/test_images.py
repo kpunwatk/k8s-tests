@@ -71,6 +71,7 @@ def test_the_record_lists_what_was_pushed(tmp_path):
             "EVALHUB_IMG": "localhost:5005/evalhub/evalhub:dev",
             "LIGHTEVAL_IMG": "localhost:5005/evalhub/community-lighteval:dev",
             "LMES_IMG": "localhost:5005/evalhub/community-lmes:dev",
+            "MTEB_IMG": "localhost:5005/evalhub/community-mteb:dev",
         },
     )
     written = path.read_text().splitlines()
@@ -81,6 +82,7 @@ def test_the_record_lists_what_was_pushed(tmp_path):
         "EVALHUB_IMG=localhost:5005/evalhub/evalhub:dev",
         "LMES_IMG=localhost:5005/evalhub/community-lmes:dev",
         "LIGHTEVAL_IMG=localhost:5005/evalhub/community-lighteval:dev",
+        "MTEB_IMG=localhost:5005/evalhub/community-mteb:dev",
     ]
 
 

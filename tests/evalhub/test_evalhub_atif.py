@@ -53,9 +53,11 @@ from utilities.evalhub import (
     benchmark_result,
     evalhub_api_version,
     patch_instance_spec,
+    provider_image,
     submit_job,
     wait_for_container_env,
     wait_for_job,
+    wait_for_provider_config_map,
 )
 from utilities.mlflow import TrackingServer, tracking_server
 from utilities.portforward import allocate_local_ports, port_forward, release_local_ports
@@ -70,8 +72,6 @@ ARTIFACT = "atif/evaluation_results.json"
 # A local port base of its own: the session-wide EvalHub forward takes 18001.
 ATIF_FORWARDED_PORT = 18010
 PROVIDER_NAME = "atif"
-PROVIDER_LABEL = "trustyai.opendatahub.io/evalhub-provider-name"
-PROVIDER_CONFIG_KEY = "atif.yaml"
 
 
 def _report(report: str) -> dict[str, Any]:
@@ -99,62 +99,6 @@ def batch_client(core_client: client.CoreV1Api) -> client.BatchV1Api:
     return client.BatchV1Api(core_client.api_client)
 
 
-def _provider_image(core_client: client.CoreV1Api, namespace: str) -> tuple[str, str]:
-    """The image the atif provider will run, and the ConfigMap that says so."""
-    config_maps = core_client.list_namespaced_config_map(
-        namespace=namespace, label_selector=f"{PROVIDER_LABEL}={PROVIDER_NAME}"
-    ).items
-    if not config_maps:
-        pytest.fail(
-            f"no ConfigMap labelled {PROVIDER_LABEL}={PROVIDER_NAME} in {namespace}; "
-            f"the operator ships one per provider in its own namespace",
-            pytrace=False,
-        )
-    config_map = config_maps[0]
-    provider = (config_map.data or {}).get(PROVIDER_CONFIG_KEY, "")
-    in_runtime = False
-    for line in provider.splitlines():
-        stripped = line.strip()
-        if stripped == "runtime:":
-            in_runtime = True
-            continue
-        if in_runtime and stripped.startswith("image:"):
-            return stripped.split("image:", 1)[1].strip(), config_map.metadata.name
-    pytest.fail(
-        f"{config_map.metadata.name} has no runtime image; the provider config changed shape: {provider[:400]}",
-        pytrace=False,
-    )
-
-
-def _wait_for_provider_config_map(
-    core_client: client.CoreV1Api, namespace: str, timeout: int = 120, interval: int = 5
-) -> None:
-    """Wait until the operator has copied the provider's ConfigMap into the instance namespace.
-
-    The operator copies a system provider it finds in its own namespace to
-    `<instance>-provider-<name>` in the instance's, and that copy is what EvalHub mounts
-    and reads at start-up. The copy carries no labels of its own, so it is found by name.
-    """
-    name = f"{EVALHUB_NAME}-provider-{PROVIDER_NAME}"
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            core_client.read_namespaced_config_map(name=name, namespace=namespace)
-        except client.exceptions.ApiException as exc:
-            if exc.status != 404:
-                raise
-        else:
-            LOGGER.info("%s/%s carries the %s provider", namespace, name, PROVIDER_NAME)
-            return
-        if time.monotonic() >= deadline:
-            pytest.fail(
-                f"the operator did not copy the {PROVIDER_NAME} provider into {namespace} within {timeout}s; "
-                f"the instance must list it in spec.providers",
-                pytrace=False,
-            )
-        time.sleep(interval)
-
-
 @pytest.fixture(scope="module")
 def atif_provider_image(core_client: client.CoreV1Api, namespace: str) -> str | None:
     """Check that the provider will run the image this run built.
@@ -170,7 +114,7 @@ def atif_provider_image(core_client: client.CoreV1Api, namespace: str) -> str | 
     exercising the operator's pin, whose behaviour is not what the checks assert.
     """
     image = os.environ.get("ATIF_IMG", "").strip()
-    running, config_map = _provider_image(core_client, namespace)
+    running, config_map = provider_image(core_client, namespace, PROVIDER_NAME)
     if not image:
         LOGGER.warning("ATIF_IMG is unset; the section runs the operator's pinned atif image %s", running)
         return None
@@ -237,7 +181,7 @@ def evalhub_mlflow(
     # then for the rollout that mounts it. `wait_for_container_env` requires the finished
     # rollout, not just an available Pod, so a crash-looping replacement cannot hide
     # behind the old one still serving.
-    _wait_for_provider_config_map(core_client, evalhub_instance_namespace)
+    wait_for_provider_config_map(core_client, evalhub_instance_namespace, PROVIDER_NAME)
     LOGGER.info("EvalHub records runs through %s", uri)
     return uri
 

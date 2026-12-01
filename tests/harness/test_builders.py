@@ -80,18 +80,20 @@ def test_build_and_push_delivers_each_image_before_the_next(tmp_path, monkeypatc
 
 
 def test_the_pipeline_records_only_the_images_that_have_a_variable(tmp_path):
-    """An adapter outside the recorded three is built and pushed, but the checks never read it."""
+    """An adapter outside the recorded four is built and pushed, but the checks never read it."""
     settings = Settings(operator_repo=str(operator_checkout(tmp_path)))
     pipeline = ImagePipeline(
         [
             WorkloadOperatorImage(settings, "localhost:5005/trustyai-service-operator:dev"),
             AdapterImage(settings, "ragas", "localhost:5005/evalhub/community-ragas:dev"),
             AdapterImage(settings, "atif", "localhost:5005/evalhub/community-atif:dev"),
+            AdapterImage(settings, "mteb", "localhost:5005/evalhub/community-mteb:dev"),
         ]
     )
     assert pipeline.record() == {
         "WORKLOAD_IMG": "localhost:5005/trustyai-service-operator:dev",
         "ATIF_IMG": "localhost:5005/evalhub/community-atif:dev",
+        "MTEB_IMG": "localhost:5005/evalhub/community-mteb:dev",
     }
 
 
