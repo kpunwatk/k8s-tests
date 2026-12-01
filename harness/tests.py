@@ -2,7 +2,9 @@
 
 Selection has two axes: a directory names a component (tests/evalhub), a marker names a
 section within it (evalhub, benchmark, adapters, generation). `--select` takes any pytest
-selection, so a section, a directory, a node id or -k all work. Three sections are their
+selection, so a section, a directory, a node id or -k all work. An adapter with a section
+of its own is also reachable by name - `--adapter-mteb` is `--section adapters-mteb` -
+which is generated from `SECTIONS` by `adapter_sections`. Three sections are their
 own because a full run of them is slow: the adapter checks each submit a real benchmark
 that takes minutes, the image-pull-grace check waits out the operator's ten-minute
 image-pull grace, and the isvc-free checks restart both operators to prove they start
@@ -27,6 +29,7 @@ SECTIONS = (
     "all",
     "adapters",
     "adapters-atif",
+    "adapters-mteb",
     "evalhub",
     "image-pull-grace",
     "generation",
@@ -34,6 +37,24 @@ SECTIONS = (
     "lmeval",
     "tas-payload",
 )
+
+# The prefix an adapter's own section carries: `adapters-mteb` is the MTEB adapter's.
+ADAPTER_SECTION_PREFIX = "adapters-"
+
+
+def adapter_sections() -> dict[str, str]:
+    """The adapters that have a section of their own, and the section each one runs.
+
+    `--adapter-<name>` is the short spelling of `--section <section>`, and it is generated
+    from this mapping, so a section added here gets its flag without a second table to keep
+    in step. An adapter without a section (CLEAR, RAGAS, ...) has no flag: there is no
+    check for it to select yet.
+    """
+    return {
+        section[len(ADAPTER_SECTION_PREFIX) :]: section
+        for section in SECTIONS
+        if section.startswith(ADAPTER_SECTION_PREFIX)
+    }
 
 
 def section_marker(section: str, settings: Settings) -> str | None:
@@ -56,6 +77,11 @@ def section_marker(section: str, settings: Settings) -> str | None:
             # Kind cluster's time, so they are never part of the default run either.
             # The marker is `atif`: `-m` reads a hyphen as subtraction.
             return "atif"
+        case "adapters-mteb":
+            # The MTEB checks pull a large adapter image and download an embedding model
+            # and a dataset from the Hub, so they are minutes of a Kind cluster's time
+            # and need egress; `mteb` is the marker, for the same reason as `atif`.
+            return "mteb"
         case "evalhub":
             return f"evalhub and not {adapters} and not image_pull_grace"
         case "image-pull-grace":
@@ -94,6 +120,7 @@ def pytest_arguments(
     section_report = {
         "adapters": settings.adapters_report_file,
         "adapters-atif": settings.adapters_atif_report_file,
+        "adapters-mteb": settings.adapters_mteb_report_file,
     }
     target = Path(report or (section_report.get(section) if not tokens else None) or settings.report_file)
 

@@ -28,7 +28,7 @@ from kubernetes.dynamic import DynamicClient
 from kubernetes.dynamic.exceptions import NotFoundError
 
 from utilities.certs import generate_serving_cert, service_dns_names
-from utilities.kube import keep_resources
+from utilities.kube import keep_resources, wait_for_deployment_available
 from utilities.portforward import port_forward as _forward_port
 
 LOGGER = logging.getLogger(__name__)
@@ -60,6 +60,9 @@ EVALHUB_TENANT_CONFIG_MAPS = (
 )
 EVALHUB_JOBS_PATH = "/api/v1/evaluations/jobs"
 EVALHUB_PROVIDERS_PATH = "/api/v1/evaluations/providers"
+# The label the operator puts on every provider ConfigMap it ships, with the provider's name
+# as the value: it is how a check finds the config the instance hands the adapter Pod.
+EVALHUB_PROVIDER_LABEL = "trustyai.opendatahub.io/evalhub-provider-name"
 # Terminal job states; anything else keeps polling.
 JOB_TERMINAL_STATES = frozenset({"completed", "failed", "cancelled"})
 # kube-rbac-proxy authorizes the API with namespace-scoped SubjectAccessReviews
@@ -561,6 +564,207 @@ def wait_for_job(
             break
         time.sleep(interval)
     pytest.fail(f"job {job_id} did not reach a terminal state within {timeout}s (last: {last_state})", pytrace=False)
+
+
+def providers(base_url: str, headers: dict[str, str], timeout: int = 30) -> list[dict[str, Any]]:
+    """The providers the instance's API lists for the tenant.
+
+    A provider is only listed once the Pod that mounted its ConfigMap is serving, so this
+    is also how a check sees that the rollout that added one has finished.
+    """
+    payload = request("get", f"{base_url}{EVALHUB_PROVIDERS_PATH}", timeout=timeout, headers=headers).json()
+    return list(payload.get("items") or [])
+
+
+def provider_image(core_client: client.CoreV1Api, namespace: str, provider: str) -> tuple[str, str]:
+    """The image the named provider's ConfigMap gives its adapter, and the ConfigMap.
+
+    The image is read from the provider YAML the operator ships, and the check fails here
+    rather than later when the provider is missing or the config changed shape: both are
+    what the image assertion is about.
+    """
+    config_maps = core_client.list_namespaced_config_map(
+        namespace=namespace, label_selector=f"{EVALHUB_PROVIDER_LABEL}={provider}"
+    ).items
+    if not config_maps:
+        pytest.fail(
+            f"no ConfigMap labelled {EVALHUB_PROVIDER_LABEL}={provider} in {namespace}; "
+            f"the operator ships one per provider in its own namespace",
+            pytrace=False,
+        )
+    config_map = config_maps[0]
+    config = (config_map.data or {}).get(f"{provider}.yaml", "")
+    in_runtime = False
+    for line in config.splitlines():
+        stripped = line.strip()
+        if stripped == "runtime:":
+            in_runtime = True
+            continue
+        if in_runtime and stripped.startswith("image:"):
+            return stripped.split("image:", 1)[1].strip(), config_map.metadata.name
+    pytest.fail(
+        f"{config_map.metadata.name} has no runtime image; the provider config changed shape: {config[:400]}",
+        pytrace=False,
+    )
+
+
+def wait_for_provider_config_map(
+    core_client: client.CoreV1Api, namespace: str, provider: str, timeout: int = 120, interval: int = 5
+) -> str:
+    """Wait until the operator has copied the provider's ConfigMap into the instance namespace.
+
+    The operator copies a system provider it finds in its own namespace to
+    `<instance>-provider-<name>` in the instance's, and that copy is what EvalHub mounts
+    and reads at start-up. The copy carries no labels of its own, so it is found by name.
+    """
+    name = f"{EVALHUB_NAME}-provider-{provider}"
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            core_client.read_namespaced_config_map(name=name, namespace=namespace)
+        except client.exceptions.ApiException as exc:
+            if exc.status != 404:
+                raise
+        else:
+            LOGGER.info("%s/%s carries the %s provider", namespace, name, provider)
+            return name
+        if time.monotonic() >= deadline:
+            pytest.fail(
+                f"the operator did not copy the {provider} provider into {namespace} within {timeout}s; "
+                f"the instance must list it in spec.providers",
+                pytrace=False,
+            )
+        time.sleep(interval)
+
+
+def wait_for_rollout(
+    apps_client: client.AppsV1Api,
+    name: str,
+    namespace: str,
+    timeout: int = DEFAULT_WAIT_TIMEOUT,
+    interval: int = 5,
+    core_client: client.CoreV1Api | None = None,
+) -> client.V1Deployment:
+    """Wait until a Deployment serves the template the operator wrote last.
+
+    A rollout is only this Deployment's once the controller has observed the generation
+    the operator bumped, so checking `available_replicas` alone can be satisfied by the
+    Pod that is on its way out. `core_client` is what lets the helper below see those
+    Pods at all: without it a Deployment reports itself available while an old one is
+    still terminating, and a caller that talks to its Service next can be served by it.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        deployment = apps_client.read_namespaced_deployment(name=name, namespace=namespace)
+        observed = deployment.status.observed_generation or 0
+        generation = deployment.metadata.generation or 0
+        if observed >= generation:
+            remaining = max(1, int(deadline - time.monotonic()))
+            return wait_for_deployment_available(
+                apps_client,
+                name=name,
+                namespace=namespace,
+                timeout=remaining,
+                interval=interval,
+                core_client=core_client,
+            )
+        if time.monotonic() >= deadline:
+            pytest.fail(
+                f"{namespace}/{name} has not been reconciled to generation {generation} within {timeout}s "
+                f"(observed {observed}); the operator is not rolling the Deployment",
+                pytrace=False,
+            )
+        time.sleep(interval)
+
+
+def _mounted_config_maps(pod: client.V1Pod) -> set[str]:
+    """The ConfigMaps a Pod's projected volumes mount."""
+    return {
+        source.config_map.name
+        for volume in pod.spec.volumes or []
+        for source in (volume.projected.sources if volume.projected else None) or []
+        if source.config_map is not None
+    }
+
+
+def _pod_ready(pod: client.V1Pod) -> bool:
+    """Whether the Pod reports Ready and is not being deleted."""
+    if pod.metadata.deletion_timestamp is not None:
+        return False
+    statuses = pod.status.container_statuses or []
+    if not statuses or not all(status.ready for status in statuses):
+        return False
+    return any(condition.type == "Ready" and condition.status == "True" for condition in pod.status.conditions or [])
+
+
+def wait_for_provider_pods(
+    core_client: client.CoreV1Api,
+    apps_client: client.AppsV1Api,
+    name: str,
+    namespace: str,
+    wanted_providers: list[str],
+    timeout: int = DEFAULT_WAIT_TIMEOUT,
+    interval: int = 5,
+) -> None:
+    """Wait until a ready Pod of the Deployment mounts every named provider's ConfigMap.
+
+    A Pod's volumes are fixed when it is created, so a ready Pod carrying the provider copy
+    is proof that the reconcile which added the provider reached the running workload. The
+    Deployment's own status is not: between the template changing and the controller acting
+    on it, the old Pod is still reported as ready and updated.
+    """
+    wanted = {f"{EVALHUB_NAME}-provider-{provider}" for provider in wanted_providers}
+    deadline = time.monotonic() + timeout
+    while True:
+        deployment = apps_client.read_namespaced_deployment(name=name, namespace=namespace)
+        selector = ",".join(f"{key}={value}" for key, value in (deployment.spec.selector.match_labels or {}).items())
+        pods = core_client.list_namespaced_pod(namespace=namespace, label_selector=selector).items
+        for pod in pods:
+            missing = sorted(wanted - _mounted_config_maps(pod))
+            if not missing and _pod_ready(pod):
+                LOGGER.info("%s/%s mounts %s on %s", namespace, name, ", ".join(sorted(wanted)), pod.metadata.name)
+                return
+        if time.monotonic() >= deadline:
+            mounted = {pod.metadata.name: sorted(_mounted_config_maps(pod)) for pod in pods}
+            pytest.fail(
+                f"no ready Pod of {namespace}/{name} mounts {', '.join(sorted(wanted))} within {timeout}s; "
+                f"pods and their provider ConfigMaps: {mounted}",
+                pytrace=False,
+            )
+        time.sleep(interval)
+
+
+def enable_providers(
+    dynamic_client: DynamicClient,
+    apps_client: client.AppsV1Api,
+    core_client: client.CoreV1Api,
+    api_version: str,
+    name: str,
+    namespace: str,
+    wanted_providers: list[str],
+    timeout: int = DEFAULT_WAIT_TIMEOUT,
+    interval: int = 5,
+) -> list[str]:
+    """Add built-in providers to a running instance and wait until its Pod mounts them.
+
+    The list is read from the cluster rather than from the fixture's snapshot: a patch
+    replaces `spec.providers`, and another section may have added a provider since the
+    instance was created. Adding nothing is not a change, so it rolls nothing.
+    """
+    current = _evalhub_resource(dynamic_client, api_version).get(name=name, namespace=namespace).to_dict()
+    providers_now = list((current.get("spec") or {}).get("providers") or [])
+    missing = [provider for provider in wanted_providers if provider not in providers_now]
+    if missing:
+        LOGGER.info("adding providers %s to %s/%s", missing, namespace, name)
+        patch_instance_spec(dynamic_client, api_version, name, namespace, {"providers": [*providers_now, *missing]})
+    for provider in wanted_providers:
+        wait_for_provider_config_map(core_client, namespace, provider, timeout=timeout, interval=interval)
+    if missing:
+        wait_for_provider_pods(core_client, apps_client, name, namespace, missing, timeout=timeout, interval=interval)
+        # The Pod is the evidence the provider is mounted; this is the rest of the rollout,
+        # so a check that calls the API next cannot be served by a Pod on its way out.
+        wait_for_rollout(apps_client, name, namespace, timeout=timeout, interval=interval, core_client=core_client)
+    return [*providers_now, *missing]
 
 
 def create_provider(

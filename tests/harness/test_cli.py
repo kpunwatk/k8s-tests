@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from click.testing import CliRunner
 
-from harness import cli, cluster, deploy, images
+from harness import cli, cluster, deploy, images, tests
 from harness.config import SETTINGS, Settings
 
 
@@ -55,6 +55,41 @@ def test_there_is_a_command_for_every_make_target(runner):
     output = invoke(runner, "test", "--help").output
     for section in ("standard", "all", "adapters", "evalhub", "generation", "isvc-free", "lmeval", "tas-payload"):
         assert section in output
+
+
+def test_every_adapter_section_has_a_flag_of_its_own(runner):
+    """`--adapter-<name>` is offered for exactly the adapters that have a section."""
+    output = invoke(runner, "test", "--help").output
+    for name, section in tests.adapter_sections().items():
+        assert f"--adapter-{name}" in output
+        assert f"--section {section}" in output
+
+
+def test_an_adapter_flag_picks_its_section(runner, monkeypatch):
+    """`--adapter-mteb` runs what `--section adapters-mteb` runs."""
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(cli.test_ops, "run_tests", lambda settings, **kwargs: seen.update(kwargs) or 0)
+    assert invoke(runner, "test", "--adapter-mteb").exit_code == 0
+    assert seen["section"] == "adapters-mteb"
+
+
+def test_without_a_flag_the_section_is_still_standard(runner, monkeypatch):
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(cli.test_ops, "run_tests", lambda settings, **kwargs: seen.update(kwargs) or 0)
+    assert invoke(runner, "test").exit_code == 0
+    assert seen["section"] == "standard"
+
+
+def test_an_adapter_flag_and_a_section_together_are_refused(runner):
+    result = invoke(runner, "test", "--adapter-mteb", "--section", "adapters")
+    assert result.exit_code != 0
+    assert "drop --section" in result.output
+
+
+def test_two_adapter_flags_in_one_run_are_refused(runner):
+    result = invoke(runner, "test", "--adapter-atif", "--adapter-mteb")
+    assert result.exit_code != 0
+    assert "one at a time" in result.output
 
 
 def test_a_setting_works_before_and_after_the_command(runner, monkeypatch):
