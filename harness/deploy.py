@@ -18,6 +18,7 @@ import yaml
 from kubernetes.client.exceptions import ApiException
 
 from harness import arch
+from harness.arch import operator_repo
 from harness.cluster import kube, kube_result
 from harness.config import (
     IMAGE_RECORD_VARS,
@@ -29,7 +30,6 @@ from harness.config import (
     record_values,
 )
 from harness.engine import split_image
-from harness.images import operator_repo
 from harness.shell import HarnessError, info, warn
 from utilities.certs import generate_serving_cert, service_dns_names
 

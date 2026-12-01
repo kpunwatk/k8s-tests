@@ -17,6 +17,13 @@ module operator with its image values overridden to the images it just built. Th
 module operator then renders and deploys the workload operator from the manifests
 baked into its image.
 
+<p align="center">
+  <img src="docs/e2e.svg" alt="The k8s-tests end-to-end flow: the Kind cluster, the image pipeline with one builder per image, load or registry push, the deploy chain, and the checks" width="100%">
+</p>
+
+<p align="center"><strong>k8s-tests: from checkouts to running checks</strong><br>
+<em>One command, one image pipeline, one Kind cluster — every stage usable on its own.</em></p>
+
 The harness stops at the operators: `up` also creates the `TrustyAI` module resource,
 which makes the module operator deploy the workload operator, and waits until both run
 the images it built. The resource is built in Python rather than from a manifest, so no
@@ -98,6 +105,22 @@ from it through a containerd mirror, so nothing is loaded into the node. It buil
 
 The three repositories default to siblings of this checkout (`../eval-hub`,
 `../eval-hub-contrib`, `../lm-evaluation-harness`).
+
+The images are objects in `harness/builders.py`, not a procedure: `ImageBuilder` is the
+abstract shape (a checkout, a build context, the reference, and the image-record variable
+the reference is written back to), and `WorkloadOperatorImage`, `ModuleOperatorImage`,
+`EvalHubImage`, `AdapterImage` and `LmesJobImage` are the concrete builds. `ImagePipeline`
+runs a list of them in order, so a command says which images it wants instead of repeating
+build steps:
+
+```python
+ImagePipeline([WorkloadOperatorImage(settings), ModuleOperatorImage(settings)]).build()
+```
+
+`images` builds the operator images its checkout's layout has, plus any adapter image the
+run names; `images-all` builds every source image under the local registry's references.
+The module operator is the one build that stages its context first, so the providers it
+has no `RELATED_IMAGE_*` variable for are baked into the image at this run's versions.
 
 ```sh
 # Build and push everything, then deploy with those images

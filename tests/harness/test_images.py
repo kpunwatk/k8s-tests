@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from harness import images
+from harness import builders, images
 from harness.arch import require_operator_repo
 from harness.config import Settings
 from harness.shell import HarnessError
@@ -46,18 +46,18 @@ def test_two_trees_are_compared_in_content_and_members(tmp_path):
         (directory / "nested").mkdir(parents=True)
         (directory / "a.txt").write_text("same\n")
         (directory / "nested" / "b.txt").write_text("same\n")
-    assert not images.trees_differ(left, right)
+    assert not builders.trees_differ(left, right)
 
     (right / "nested" / "b.txt").write_text("different\n")
-    assert images.trees_differ(left, right)
+    assert builders.trees_differ(left, right)
 
     (right / "nested" / "b.txt").write_text("same\n")
     (right / "extra.txt").write_text("new\n")
-    assert images.trees_differ(left, right)
+    assert builders.trees_differ(left, right)
 
     (right / "extra.txt").unlink()
     (left / "nested" / "b.txt").unlink()
-    assert images.trees_differ(left, right)
+    assert builders.trees_differ(left, right)
 
 
 def test_the_record_lists_what_was_pushed(tmp_path):
@@ -87,10 +87,10 @@ def test_the_record_lists_what_was_pushed(tmp_path):
 def test_building_the_load_path_images_clears_the_record(tmp_path, monkeypatch):
     path = tmp_path / "images.env"
     path.write_text("WORKLOAD_IMG=localhost:5005/trustyai-service-operator:dev\n")
-    built: list[Settings] = []
-    monkeypatch.setattr(images, "build_operators", built.append)
+    built: list[str] = []
+    monkeypatch.setattr(builders.ImageBuilder, "build", lambda self: built.append(self.reference))
     images.build_load_path_images(Settings(images_env_file=str(path)))
-    assert built
+    assert built == [Settings().workload_img]
     assert not path.exists()
 
 
@@ -128,6 +128,71 @@ def test_skip_build_with_remove_after_push_is_refused(monkeypatch):
     settings = Settings(skip_build=True, remove_after_push=True)
     with pytest.raises(HarnessError, match="cannot be combined"):
         images.images_all(settings)
+
+
+def images_all_without_a_cluster(monkeypatch):
+    """`images-all` with the cluster, registry and checkouts it would otherwise need."""
+    monkeypatch.setattr(images, "require_cluster", lambda settings: None)
+    monkeypatch.setattr(images, "require_operator_repo", lambda settings: None)
+    monkeypatch.setattr(images.registry, "ensure", lambda settings: None)
+    monkeypatch.setattr(images.registry, "configure_nodes", lambda settings: None)
+    monkeypatch.setattr(
+        images,
+        "registry_pipeline",
+        lambda settings: builders.ImagePipeline(
+            [
+                builders.AdapterImage(settings, "atif", "localhost:5005/evalhub/community-atif:dev"),
+                builders.AdapterImage(settings, "lighteval", "localhost:5005/evalhub/community-lighteval:dev"),
+            ]
+        ),
+    )
+
+
+def test_remove_after_push_delivers_one_image_at_a_time(monkeypatch, tmp_path):
+    """The option frees disk, so it must not build every image before pushing any."""
+    images_all_without_a_cluster(monkeypatch)
+    order: list[str] = []
+    monkeypatch.setattr(builders.ImagePipeline, "build", lambda self: order.append("build all"))
+    monkeypatch.setattr(builders.ImagePipeline, "push", lambda self, discard=False: order.append("push all"))
+    monkeypatch.setattr(
+        builders.ImagePipeline,
+        "build_and_push",
+        lambda self, discard=False: order.append(f"build_and_push discard={discard}"),
+    )
+    monkeypatch.setattr(images, "write_record", lambda settings, recorded: order.append("record"))
+    images.images_all(Settings(remove_after_push=True, images_env_file=str(tmp_path / "images.env")))
+    assert order == ["build_and_push discard=True", "record"]
+
+
+def test_the_default_flow_still_builds_every_image_before_pushing(monkeypatch, tmp_path):
+    """Without the option a failed build leaves the registry untouched, and that stays."""
+    images_all_without_a_cluster(monkeypatch)
+    order: list[str] = []
+    monkeypatch.setattr(builders.ImagePipeline, "build", lambda self: order.append("build all"))
+    monkeypatch.setattr(builders.ImagePipeline, "push", lambda self, discard=False: order.append("push all"))
+    monkeypatch.setattr(
+        builders.ImagePipeline,
+        "build_and_push",
+        lambda self, discard=False: order.append(f"build_and_push discard={discard}"),
+    )
+    monkeypatch.setattr(images, "write_record", lambda settings, recorded: order.append("record"))
+    images.images_all(Settings(images_env_file=str(tmp_path / "images.env")))
+    assert order == ["build all", "push all", "record"]
+
+
+def test_no_record_is_written_when_a_push_fails(monkeypatch, tmp_path):
+    """The record is what `deploy` and the checks read back: it names only a finished push."""
+    images_all_without_a_cluster(monkeypatch)
+    monkeypatch.setattr(builders.ImageBuilder, "build", lambda self: self.reference)
+
+    def refuse(self, *, discard=False):
+        raise HarnessError("the registry refused the push")
+
+    monkeypatch.setattr(builders.ImageBuilder, "push", refuse)
+    path = tmp_path / "images.env"
+    with pytest.raises(HarnessError, match="refused the push"):
+        images.images_all(Settings(remove_after_push=True, images_env_file=str(path)))
+    assert not path.exists()
 
 
 def test_the_preflight_validates_the_checkout_and_its_layout(tmp_path):
@@ -174,7 +239,7 @@ def module_tree(tmp_path):
 
 def test_an_adapter_without_a_related_image_is_staged():
     settings = Settings(atif_img="localhost/evalhub/community-atif:dev", adapters="atif")
-    assert images.unmapped_adapter_overrides(settings) == [
+    assert builders.unmapped_adapter_overrides(settings) == [
         ("evalhub-provider-atif-image", "atif", "localhost/evalhub/community-atif:dev")
     ]
 
@@ -182,19 +247,19 @@ def test_an_adapter_without_a_related_image_is_staged():
 def test_an_adapter_with_a_related_image_is_left_alone():
     """lighteval reaches the workload operator through RELATED_IMAGE_ODH_EVAL_HUB_LIGHTEVAL_IMAGE."""
     settings = Settings(lighteval_img="quay.io/evalhub/community-lighteval:dev", adapters="lighteval")
-    assert images.unmapped_adapter_overrides(settings) == []
+    assert builders.unmapped_adapter_overrides(settings) == []
 
 
 def test_no_override_builds_from_the_checkout_unchanged(tmp_path):
     module = module_tree(tmp_path)
-    with images.staged_module_context(Settings(), module, []) as context:
+    with builders.staged_module_context(Settings(), module, []) as context:
         assert context == module
 
 
 def test_the_staged_context_carries_the_image_and_leaves_the_checkout_alone(tmp_path):
     module = module_tree(tmp_path)
     settings = Settings(atif_img="localhost/evalhub/community-atif:dev", adapters="atif")
-    with images.staged_module_context(settings, module, images.unmapped_adapter_overrides(settings)) as context:
+    with builders.staged_module_context(settings, module, builders.unmapped_adapter_overrides(settings)) as context:
         assert context != module
         template = context / "config" / "manifests-template"
         for overlay in ("base", "overlays/odh"):
@@ -217,7 +282,7 @@ def test_a_pushed_image_keeps_its_pull_policy(tmp_path):
     """A reference the local registry serves is pulled as before; nothing has to change."""
     module = module_tree(tmp_path)
     settings = Settings(atif_img="localhost:5005/evalhub/community-atif:dev", adapters="atif")
-    with images.staged_module_context(settings, module, images.unmapped_adapter_overrides(settings)) as context:
+    with builders.staged_module_context(settings, module, builders.unmapped_adapter_overrides(settings)) as context:
         config = context / "config" / "manifests-template" / "configmaps" / "evalhub" / "provider-atif.yaml"
         assert "image_pull_policy: always" in config.read_text()
 
@@ -231,23 +296,23 @@ def test_a_template_without_the_key_is_refused(tmp_path):
     (module / "Dockerfile").write_text("FROM scratch\n")
     settings = Settings(atif_img="localhost/evalhub/community-atif:dev", adapters="atif")
     with pytest.raises(HarnessError, match="carries evalhub-provider-atif-image"):
-        with images.staged_module_context(settings, module, images.unmapped_adapter_overrides(settings)):
+        with builders.staged_module_context(settings, module, builders.unmapped_adapter_overrides(settings)):
             pass
 
 
 def test_the_load_path_builds_the_adapter_image_it_was_given(monkeypatch):
     """`--atif-img X up` is one step: the adapter is built here, not only pushed by images-all."""
     built: list[tuple[str, str]] = []
-    monkeypatch.setattr(images, "build_operators", lambda settings: None)
-    monkeypatch.setattr(images, "build_adapter", lambda settings, adapter, image: built.append((adapter, image)))
+    monkeypatch.setattr(images, "operator_pipeline", lambda settings: builders.ImagePipeline())
+    monkeypatch.setattr(builders.ImageBuilder, "build", lambda self: built.append((self.adapter, self.reference)))
     images.build_load_path_images(Settings(adapters="atif", atif_img="localhost/evalhub/community-atif:dev"))
     assert built == [("atif", "localhost/evalhub/community-atif:dev")]
 
 
 def test_the_load_path_builds_no_adapter_it_was_not_given(monkeypatch):
     built: list[tuple[str, str]] = []
-    monkeypatch.setattr(images, "build_operators", lambda settings: None)
-    monkeypatch.setattr(images, "build_adapter", lambda settings, adapter, image: built.append((adapter, image)))
+    monkeypatch.setattr(images, "operator_pipeline", lambda settings: builders.ImagePipeline())
+    monkeypatch.setattr(builders.ImageBuilder, "build", lambda self: built.append((self.adapter, self.reference)))
     images.build_load_path_images(Settings(adapters="atif"))
     assert built == []
 
