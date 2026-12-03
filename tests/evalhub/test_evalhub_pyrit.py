@@ -269,8 +269,7 @@ def test_the_job_is_accepted_with_the_requested_benchmark(submitted: dict[str, A
         f"the job asks for techniques {entry['parameters'].get('techniques')!r}, not {TECHNIQUES!r}"
     )
     assert entry["parameters"]["max_concurrency"] == MAX_CONCURRENCY, (
-        f"the job asks for max_concurrency {entry['parameters'].get('max_concurrency')!r}, "
-        f"not {MAX_CONCURRENCY}"
+        f"the job asks for max_concurrency {entry['parameters'].get('max_concurrency')!r}, not {MAX_CONCURRENCY}"
     )
 
 
