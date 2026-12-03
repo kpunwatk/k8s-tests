@@ -57,6 +57,7 @@ IMAGE_RECORD_VARS = (
     "LIGHTEVAL_IMG",
     "ATIF_IMG",
     "MTEB_IMG",
+    "PYRIT_IMG",
 )
 
 # Header `deploy` writes once the stack running the recorded images is up;
@@ -250,6 +251,12 @@ SETTINGS: tuple[Setting, ...] = (
         help="MTEB adapter image the adapters-mteb section points EvalHub's provider at; empty keeps its pin",
     ),
     Setting(
+        field="pyrit_img",
+        envvar="PYRIT_IMG",
+        default="",
+        help="PyRIT adapter image the adapters-pyrit section points EvalHub's provider at; empty keeps its pin",
+    ),
+    Setting(
         field="mlflow_img",
         envvar="MLFLOW_IMG",
         default="",
@@ -303,6 +310,12 @@ SETTINGS: tuple[Setting, ...] = (
         envvar="ADAPTERS_MTEB_REPORT_FILE",
         default="reports/adapters-mteb.html",
         help="HTML report the adapters-mteb section writes, so it does not overwrite the other ones",
+    ),
+    Setting(
+        field="adapters_pyrit_report_file",
+        envvar="ADAPTERS_PYRIT_REPORT_FILE",
+        default="reports/adapters-pyrit.html",
+        help="HTML report the adapters-pyrit section writes, so it does not overwrite the other ones",
     ),
     Setting(
         field="pytest_args",
@@ -416,6 +429,7 @@ class Settings:
     garak_img: str = ""
     atif_img: str = ""
     mteb_img: str = ""
+    pyrit_img: str = ""
     mlflow_img: str = ""
     timeout: str = "300s"
     emulator_img: str = ""
@@ -429,6 +443,7 @@ class Settings:
     adapters_marker: str = "adapters"
     adapters_atif_report_file: str = "reports/adapters-atif.html"
     adapters_mteb_report_file: str = "reports/adapters-mteb.html"
+    adapters_pyrit_report_file: str = "reports/adapters-pyrit.html"
     pytest_args: str = ""
     registry_port: str = DEFAULT_REGISTRY_PORT
     evalhub_repo: str = ""
@@ -502,6 +517,10 @@ class Settings:
     @property
     def adapters_mteb_report_path(self) -> Path:
         return Path(self.adapters_mteb_report_file).expanduser()
+
+    @property
+    def adapters_pyrit_report_path(self) -> Path:
+        return Path(self.adapters_pyrit_report_file).expanduser()
 
     def with_updates(self, **updates: Any) -> Settings:
         """These settings with some values replaced; the values other ones derive from follow them."""

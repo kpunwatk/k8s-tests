@@ -17,6 +17,7 @@ from harness.shell import HarnessError
         ("adapters", "adapters"),
         ("adapters-atif", "atif"),
         ("adapters-mteb", "mteb"),
+        ("adapters-pyrit", "pyrit"),
         ("evalhub", "evalhub and not adapters and not image_pull_grace"),
         ("image-pull-grace", "image_pull_grace"),
         ("generation", "evalhub and generation"),
@@ -52,6 +53,7 @@ def test_the_adapter_flags_cover_the_adapter_sections():
     sections = tests.adapter_sections()
     assert sections["mteb"] == "adapters-mteb"
     assert sections["atif"] == "adapters-atif"
+    assert sections["pyrit"] == "adapters-pyrit"
     assert set(sections.values()) <= set(tests.SECTIONS)
     assert not [section for section in sections.values() if not section.startswith("adapters-")]
 
@@ -59,6 +61,11 @@ def test_the_adapter_flags_cover_the_adapter_sections():
 def test_the_mteb_section_writes_its_own_report():
     _, report = tests.pytest_arguments(Settings(), section="adapters-mteb", marker=None, select=(), report=None)
     assert report == Settings().adapters_mteb_report_path
+
+
+def test_the_pyrit_section_writes_its_own_report():
+    _, report = tests.pytest_arguments(Settings(), section="adapters-pyrit", marker=None, select=(), report=None)
+    assert report == Settings().adapters_pyrit_report_path
 
 
 def test_a_report_named_outright_wins():
@@ -136,6 +143,13 @@ def test_a_deployed_record_supplies_the_mteb_image_too(tmp_path):
     path = stamped_record(tmp_path, {"MTEB_IMG": "localhost/evalhub/community-mteb:dev"})
     settings = tests.settings_for_run(Settings(images_env_file=str(path)))
     assert settings.mteb_img == "localhost/evalhub/community-mteb:dev"
+
+
+def test_a_deployed_record_supplies_the_pyrit_image_too(tmp_path):
+    """`up --pyrit-img X` then `test --section adapters-pyrit` verifies the image it built."""
+    path = stamped_record(tmp_path, {"PYRIT_IMG": "localhost/evalhub/community-pyrit:dev"})
+    settings = tests.settings_for_run(Settings(images_env_file=str(path)))
+    assert settings.pyrit_img == "localhost/evalhub/community-pyrit:dev"
 
 
 def test_an_explicit_image_still_wins_over_the_record(tmp_path):

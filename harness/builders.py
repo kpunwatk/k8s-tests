@@ -52,7 +52,13 @@ PROVIDER_PARAMS_KEYS = {"atif": "evalhub-provider-atif-image"}
 
 #: The adapters whose image `images-all` records in the image record, so `deploy-registry`
 #: and the checks read them back without being told twice.
-ADAPTER_RECORD_VARS = {"inspect": "INSPECT_IMG", "lighteval": "LIGHTEVAL_IMG", "atif": "ATIF_IMG", "mteb": "MTEB_IMG"}
+ADAPTER_RECORD_VARS = {
+    "inspect": "INSPECT_IMG",
+    "lighteval": "LIGHTEVAL_IMG",
+    "atif": "ATIF_IMG",
+    "mteb": "MTEB_IMG",
+    "pyrit": "PYRIT_IMG",
+}
 
 
 @dataclass(frozen=True)

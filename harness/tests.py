@@ -30,6 +30,7 @@ SECTIONS = (
     "adapters",
     "adapters-atif",
     "adapters-mteb",
+    "adapters-pyrit",
     "evalhub",
     "image-pull-grace",
     "generation",
@@ -85,6 +86,12 @@ def section_marker(section: str, settings: Settings) -> str | None:
             # and a dataset from the Hub, so they are minutes of a Kind cluster's time
             # and need egress; `mteb` is the marker, for the same reason as `atif`.
             return "mteb"
+        case "adapters-pyrit":
+            # The PyRIT checks pull a large adapter image, open egress for dataset
+            # loading, and run a short pyrit_scan against the emulator, so they are
+            # minutes of a Kind cluster's time; `pyrit` is the marker, for the same
+            # reason as `atif` and `mteb`.
+            return "pyrit"
         case "evalhub":
             return f"evalhub and not {adapters} and not image_pull_grace"
         case "image-pull-grace":
@@ -126,6 +133,7 @@ def pytest_arguments(
         "adapters": settings.adapters_report_file,
         "adapters-atif": settings.adapters_atif_report_file,
         "adapters-mteb": settings.adapters_mteb_report_file,
+        "adapters-pyrit": settings.adapters_pyrit_report_file,
     }
     target = Path(report or (section_report.get(section) if not tokens else None) or settings.report_file)
 

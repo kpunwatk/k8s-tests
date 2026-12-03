@@ -42,6 +42,7 @@ CONTRIB_ADAPTERS = (
     "mteb",
     "nemo-guardrails",
     "promptfoo",
+    "pyrit",
     "ragas",
     "ruler",
     "swebench",
