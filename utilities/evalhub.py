@@ -576,6 +576,14 @@ def providers(base_url: str, headers: dict[str, str], timeout: int = 30) -> list
     return list(payload.get("items") or [])
 
 
+def system_provider_shipped(core_client: client.CoreV1Api, operator_namespace: str, provider: str) -> bool:
+    """Whether the operator ships a labelled system ConfigMap for this provider."""
+    config_maps = core_client.list_namespaced_config_map(
+        namespace=operator_namespace, label_selector=f"{EVALHUB_PROVIDER_LABEL}={provider}"
+    ).items
+    return bool(config_maps)
+
+
 def provider_image(core_client: client.CoreV1Api, namespace: str, provider: str) -> tuple[str, str]:
     """The image the named provider's ConfigMap gives its adapter, and the ConfigMap.
 

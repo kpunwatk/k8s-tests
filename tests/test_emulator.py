@@ -25,6 +25,7 @@ from utilities.emulator import (
     credential_secret_name,
     emulator_image,
     emulator_name,
+    emulator_service_host,
     emulator_token,
     health,
     model_url,
@@ -124,6 +125,7 @@ def test_the_credential_secret_has_the_key_evalhub_resolves(
 
 
 def test_the_model_url_is_the_one_a_job_would_use(emulator: client.V1Deployment, emulator_namespace: str) -> None:
-    """The in-cluster URL a job submits, so a check never has to guess it."""
-    url = model_url(emulator_namespace)
-    assert url == f"http://{emulator_name()}.{emulator_namespace}.svc.cluster.local:8000/v1"
+    """The in-cluster URL a general job submits (Service DNS), same as model_endpoint."""
+    host = emulator_service_host(emulator_namespace)
+    url = model_url(host=host)
+    assert url == f"http://{host}:8000/v1"

@@ -86,34 +86,32 @@ def wrapper_config_map_name() -> str:
     return f"{emulator_name()}-auth-script"
 
 
-def model_url(namespace: str, host_ip: str | None = None) -> str:
+def emulator_service_host(namespace: str) -> str:
+    """In-cluster DNS name of the emulator Service."""
+    return f"{emulator_name()}.{namespace}.svc.cluster.local"
+
+
+def model_url(*, host: str) -> str:
     """The model endpoint an EvalHub job submits.
 
-    MODEL_URL, when set, is a real endpoint the fixtures do not deploy; the
-    emulator's in-cluster URL is the default. Prefer the emulator Pod IP when
-    known: Kind/Podman CoreDNS and Service ClusterIP paths often time out under
-    pyrit_scan, and pinning the Pod IP keeps the sidecar model proxy on the CNI
-    path (bypassing kube-proxy).
+    MODEL_URL, when set, is a real endpoint the fixtures do not deploy.
+    Otherwise `host` is required: pass the emulator Service DNS name for a
+    stable address, or a Pod IP when Kind/Podman Service/ClusterIP paths time
+    out under load (as the adapters-pyrit section does).
     """
     if external := external_model_url():
         return external
-    host = host_ip or f"{emulator_name()}.{namespace}.svc.cluster.local"
+    if not host.strip():
+        pytest.fail("model_url requires a non-empty host when MODEL_URL is unset", pytrace=False)
     return f"http://{host}:{emulator_port()}/v1"
 
 
-def emulator_cluster_ip(core_client: client.CoreV1Api, namespace: str) -> str:
-    """ClusterIP of the emulator Service (legacy; prefer emulator_pod_ip)."""
-    service = core_client.read_namespaced_service(name=emulator_name(), namespace=namespace)
-    ip = (service.spec and service.spec.cluster_ip) or ""
-    if not ip or ip == "None":
-        pytest.fail(f"emulator Service {namespace}/{emulator_name()} has no ClusterIP", pytrace=False)
-    return ip
-
-
 def emulator_pod_ip(core_client: client.CoreV1Api, namespace: str) -> str:
-    """Pod IP of a Ready emulator Pod, for Kind-friendly model URLs."""
+    """Pod IP of a Ready emulator Pod that is not terminating."""
     pods = core_client.list_namespaced_pod(namespace=namespace, label_selector=f"app={emulator_name()}")
     for pod in pods.items or []:
+        if pod.metadata and pod.metadata.deletion_timestamp is not None:
+            continue
         phase = (pod.status and pod.status.phase) or ""
         ip = (pod.status and pod.status.pod_ip) or ""
         if phase == "Running" and ip:

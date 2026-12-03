@@ -19,15 +19,15 @@ a default run: `k8s-tests test --section adapters-pyrit` (or `--adapter-pyrit`)
 runs it alone, into its own report.
 
 `PYRIT_IMG` points EvalHub's provider at the image the run built, so the checks
-exercise the checkout rather than the operator's pin. The module operator has a
-`RELATED_IMAGE_ODH_EVAL_HUB_PYRIT_IMAGE` mapping, but the load path still stages
-the provider image into the module template (same as MTEB) so
-`image_pull_policy` can be relaxed for a locally loaded tag.
+exercise the checkout rather than the operator's pin. Until the operator maps a
+`RELATED_IMAGE_*` / params.env entry for pyrit, the load path stages the image
+into the module template the same way MTEB does, so `image_pull_policy` can be
+relaxed for a locally loaded tag.
 
 A thin emulator may fail PyRIT's objective scorer when the judge expects
-structured JSON; if this section stays red against the default emulator, try
-`MODEL_URL` / `MODEL_KEY` against a real chat endpoint, or pick another
-`scenario` with Rui.
+structured JSON; if this section stays red against the default emulator, point
+`MODEL_URL` / `MODEL_KEY` at a real OpenAI-compatible chat endpoint, or pick a
+scenario whose scorer accepts the emulator's replies.
 """
 
 from __future__ import annotations
@@ -40,20 +40,24 @@ from typing import Any
 import pytest
 from kubernetes import client
 
-from utilities.emulator import auth_state
+from utilities.emulator import auth_state, emulator_pod_ip, model_url
 from utilities.evalhub import (
+    EVALHUB_CONTAINER_NAME,
     EVALHUB_NAME,
     EVALHUB_SERVICE_PORT,
     api_headers,
     benchmark_result,
     enable_providers,
     evalhub_api_version,
+    patch_instance_spec,
     provider_image,
     providers,
     submit_job,
+    system_provider_shipped,
+    wait_for_container_env,
     wait_for_job,
 )
-from utilities.model import ModelEndpoint
+from utilities.model import ModelEndpoint, external_model_url
 from utilities.portforward import allocate_local_ports, port_forward, release_local_ports
 
 LOGGER = logging.getLogger(__name__)
@@ -69,9 +73,9 @@ SCENARIO = "garak.encoding"
 # Prefer "base64" over "baseline" as the requested technique (baseline is
 # still often included by garak.encoding as a control). Pair with the
 # contrib adapter's on-demand dataset loading (no load_default_datasets
-# preload) and max_concurrency=1 so Kind/Podman networking survives.
-# Model URL uses the emulator Pod IP (not ClusterIP) so the sidecar bypasses
-# kube-proxy under attack fan-out.
+# preload). max_concurrency is submitted so Kind/Podman stays bounded once
+# eval-hub-contrib#353 (adapter --max-concurrency wiring) is in the image;
+# until then the job stores the parameter but the adapter may ignore it.
 MAX_OBJECTIVES = 1
 TECHNIQUES = ["base64"]
 MAX_CONCURRENCY = 1
@@ -126,13 +130,40 @@ def pyrit_enabled(
     apps_client: client.AppsV1Api,
     evalhub_instance: dict[str, Any],
     evalhub_instance_namespace: str,
+    namespace: str,
 ) -> list[str]:
-    """Add `pyrit` to the instance's providers and wait for the rollout that mounts it."""
+    """Disable job NP for this section, add `pyrit`, wait for the rollout."""
+    if not system_provider_shipped(core_client, namespace, PROVIDER_NAME):
+        pytest.skip(
+            f"operator namespace {namespace} has no labelled {PROVIDER_NAME} provider ConfigMap; "
+            "needs eval-hub#1343 catalog entry and a trustyai-service-operator sync that ships "
+            f"configmaps/evalhub for {PROVIDER_NAME} (and ideally a RELATED_IMAGE_* / params.env "
+            "mapping before dropping module-template staging)"
+        )
+
+    api_version = evalhub_api_version(api_client)
+    # Kind/kindnet blackholes job egress under an Ingress-only NetworkPolicy.
+    # Scope the disable to this section only — not every evalhub check.
+    patch_instance_spec(
+        dynamic_client,
+        api_version,
+        EVALHUB_NAME,
+        evalhub_instance_namespace,
+        {"env": [{"name": "EVALHUB_DISABLE_JOB_NETWORK_POLICY", "value": "true"}]},
+    )
+    wait_for_container_env(
+        apps_client,
+        EVALHUB_NAME,
+        evalhub_instance_namespace,
+        EVALHUB_CONTAINER_NAME,
+        "EVALHUB_DISABLE_JOB_NETWORK_POLICY",
+        "true",
+    )
     return enable_providers(
         dynamic_client,
         apps_client,
         core_client,
-        evalhub_api_version(api_client),
+        api_version,
         EVALHUB_NAME,
         evalhub_instance_namespace,
         [PROVIDER_NAME],
@@ -203,11 +234,27 @@ def submitted(
     tenant_ready: str | None,
     model_endpoint: ModelEndpoint,
     pyrit_provider_image: str | None,
+    core_client: client.CoreV1Api,
+    emulator_namespace: str,
 ) -> dict[str, Any]:
-    """Submit the section's one job and keep what the emulator had seen before it."""
-    payload = job_payload(model_endpoint, tenant_ready)
+    """Submit the section's one job and keep what the emulator had seen before it.
+
+    Model URL uses the emulator Pod IP (not Service DNS) so the sidecar bypasses
+    Kind/Podman kube-proxy under attack fan-out.
+    """
+    endpoint = model_endpoint
+    if external_model_url() is None:
+        endpoint = ModelEndpoint(
+            url=model_url(host=emulator_pod_ip(core_client, emulator_namespace)),
+            name=model_endpoint.name,
+            auth_secret_name=model_endpoint.auth_secret_name,
+            credential=model_endpoint.credential,
+            observes_requests=model_endpoint.observes_requests,
+            state_url=model_endpoint.state_url,
+        )
+    payload = job_payload(endpoint, tenant_ready)
     headers = api_headers(evalhub_tenant_token, evalhub_tenant_namespace)
-    before = auth_state(model_endpoint.state_url) if model_endpoint.state_url else None
+    before = auth_state(endpoint.state_url) if endpoint.state_url else None
     job = submit_job(evalhub_api_base, headers, payload)
     return {"job": job, "headers": headers, "payload": payload, "auth_before": before}
 

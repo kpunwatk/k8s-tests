@@ -301,6 +301,7 @@ Every one is a flag and an environment variable; `k8s-tests --help` lists them a
 | `MODULE_IMG` | `localhost/trustyai-operator-module:dev` | Module operator image reference |
 | `ATIF_IMG` | *(empty)* | ATIF adapter image the adapters-atif section points EvalHub's provider at; empty keeps the operator's pin |
 | `MTEB_IMG` | *(empty)* | MTEB adapter image the adapters-mteb section points EvalHub's provider at; empty keeps the operator's pin |
+| `PYRIT_IMG` | *(empty)* | PyRIT adapter image the adapters-pyrit section points EvalHub's provider at; empty keeps the operator's pin |
 | `MLFLOW_IMG` | *(empty)* | MLflow tracking server the adapters-atif section deploys; empty uses `ghcr.io/mlflow/mlflow:v3.1.0` |
 | `EVALHUB_IMG` | *(empty)* | EvalHub operand image; empty keeps the operator's own pin (`quay.io/evalhub/evalhub:latest`) |
 | `NEMO_IMG` | *(empty)* | NeMo Guardrails server operand image, passed through `RELATED_IMAGE_ODH_TRUSTYAI_NEMO_GUARDRAILS_SERVER_IMAGE`; empty keeps the operator's own pin |
@@ -651,12 +652,12 @@ k8s-tests test --section all                  # every section, the adapters incl
 k8s-tests test --select '-m adapters'         # the same selection, into the usual report
 ```
 
-An adapter with a section of its own also has a flag: `--adapter-atif` and `--adapter-mteb`
-are the short spellings of `--section adapters-atif` and `--section adapters-mteb`, and
-write the same report. The flags are generated from the section list, so an adapter with
-no section of its own (CLEAR, RAGAS, ...) has none: there is nothing for it to run yet.
-One adapter per run - two adapter flags, or a flag beside `--section`, is refused rather
-than silently narrowed.
+An adapter with a section of its own also has a flag: `--adapter-atif`, `--adapter-mteb`
+and `--adapter-pyrit` are the short spellings of `--section adapters-atif`,
+`--section adapters-mteb` and `--section adapters-pyrit`, and write the same report. The
+flags are generated from the section list, so an adapter with no section of its own
+(CLEAR, RAGAS, ...) has none: there is nothing for it to run yet. One adapter per run -
+two adapter flags, or a flag beside `--section`, is refused rather than silently narrowed.
 
 ## ATIF adapter: manifests, provenance, unscored jobs and version range
 
@@ -808,6 +809,38 @@ k8s-tests --adapters mteb images-all && k8s-tests deploy-registry  # build and p
 k8s-tests test --section adapters-mteb                             # only this section, into reports/adapters-mteb.html
 k8s-tests test --adapter-mteb                                      # the same run, by adapter name
 k8s-tests test --select '-m mteb' --keep-resources                 # leave the job and its pod behind
+```
+
+## PyRIT adapter: a short pyrit_scan against the emulator
+
+`tests/evalhub/test_evalhub_pyrit.py` is the PyRIT adapter's own section. It enables the
+community `pyrit` provider, submits one bounded `pyrit-scan` job
+(`garak.encoding` with `max_objectives=1`, `techniques=["base64"]`,
+`max_concurrency=1`) against the LLM emulator, and asserts numeric `pass_rate` /
+`n_evaluated` plus at least one authenticated model request.
+
+The section is opt-in and slow: the adapter image is large, PyRIT may open egress for
+on-demand dataset fetch, and a cold Kind run spends minutes. Prefer `garak.encoding`
+over `foundry.red_team_agent` on Kind (the foundry path pulls harmbench from HuggingFace).
+
+`PYRIT_IMG` works the way `MTEB_IMG` does while the operator has no `RELATED_IMAGE_*`
+mapping for pyrit: setting it on `up` / `up-registry` stages a patched module
+`manifests-template`, rewrites `params.env`, and builds from it. The fixture verifies
+the provider runs that image; `PYRIT_ALLOW_PINNED_IMAGE=1` tests the pin on purpose.
+Without a shipped provider ConfigMap (eval-hub catalog + operator sync), the section
+skips instead of waiting out a 120s timeout.
+
+The section also sets `EVALHUB_DISABLE_JOB_NETWORK_POLICY=true` on the EvalHub instance
+for this module only (Kind/kindnet blackholes egress under an Ingress-only job
+NetworkPolicy) and submits the model URL as the emulator Pod IP under load.
+
+```sh
+k8s-tests --adapters pyrit --pyrit-img localhost/evalhub/community-pyrit:dev up
+k8s-tests test --section adapters-pyrit
+k8s-tests --adapters pyrit images-all && k8s-tests deploy-registry
+k8s-tests test --section adapters-pyrit
+k8s-tests test --adapter-pyrit
+k8s-tests test --select '-m pyrit' --keep-resources
 ```
 
 ## Collection generation authorization
@@ -1086,6 +1119,7 @@ operators.
 | `tests/evalhub/test_evalhub_adapters.py` | the EvalHub adapters section (opt-in, `k8s-tests test --section adapters`): each benchmark in its table - currently `ethics_cm` of `lm_evaluation_harness`, with `num_examples: 1` against the emulator or `MODEL_URL` - is accepted as the job's only benchmark, reaches `completed`, reports the benchmark, provider, numeric metrics and the `acc` its provider scores it on, turns its pass criteria into a test outcome, and - against the emulator - the emulator authenticated the model requests it made |
 | `tests/evalhub/test_evalhub_atif.py` | the ATIF adapter section (opt-in, `k8s-tests test --section adapters-atif`): it deploys an MLflow tracking server and a stub judge, points the instance at MLflow, publishes a generated NeMo Gym export onto a claim, and asserts that the manifest drives discovery and its entry count, that the run's report keeps the manifest indices, digest verdict and the producer's `extra`, that a digest mismatch fails naming the file or withholds the score depending on `partial_result_policy`, that an unscored job publishes no `atif_overall_score` and reports `atif_complete: false`, that an empty manifest and an undeclared root field are invalid input, that ATIF-v1.6 still scores and ATIF-v1.9 fails naming the supported range |
 | `tests/evalhub/test_evalhub_mteb.py` | the MTEB adapter section (opt-in, `k8s-tests test --section adapters-mteb`): MTEB loads its embedding model itself, so the job names a sentence-transformers model and the API's required `model.url` is never called; the instance is given the `mteb` provider and must serve it from the image this run built (`MTEB_IMG`); the `STS12` task from the `mteb_sts` preset is accepted as the job's only benchmark, reaches `completed`, reports the task's hierarchical metrics (`STS12.test.main_score` with its Spearman correlation, which only exist if the model and dataset were fetched and scored), records the embedding model it evaluated. It asserts no `test` block on purpose: the provider config asks for a flat `main_score` while the adapter reports `<task>.<split>.<metric>`, and EvalHub matches primary-score metrics by exact name |
+| `tests/evalhub/test_evalhub_pyrit.py` | the PyRIT adapter section (opt-in, `k8s-tests test --section adapters-pyrit`): enables `pyrit`, submits one bounded `garak.encoding` / `base64` / `max_objectives=1` / `max_concurrency=1` job against the emulator (Pod IP model URL), reaches `completed`, reports numeric `pass_rate` / `n_evaluated`, and proves the emulator authenticated at least one `/v1` request; skips when the operator has not shipped the provider ConfigMap; `PYRIT_IMG` must match the running provider image unless `PYRIT_ALLOW_PINNED_IMAGE=1` |
 | `tests/evalhub/test_evalhub_job_failure_reconciler.py` | the evaluation-job failure reconciler: an adapter image that cannot be pulled is reported by the operator instead of hanging - a malformed image reference fails within minutes naming `InvalidImageName` (3.6 on, part of the default run), and a nonexistent tag stays `pending` through the ten-minute grace [trustyai-service-operator#1139](https://github.com/trustyai-explainability/trustyai-service-operator/pull/1139) added and then fails with `ImagePullBackOff` in the benchmark's error message (3.7 on, own section `k8s-tests test --section image-pull-grace` because it waits out the grace, about 12 minutes); both leave the Kubernetes Job labelled `evaluation-phase=Failed` with `evalhub-failure-reported=true`, a Kind-only fixture teaches the operator's callback client the instance certificate, and `--keep-resources` keeps the job with its pod and adapter logs and its provider |
 | `tests/evalhub/test_evalhub_collection_generation.py` | the authorization `trustyai-service-operator#1131` added for the collection generation API: the mounted policy maps `POST /api/v1/evaluations/collections/generation` to `evaluations create` and `GET`/`DELETE .../generation/{id}` to `evaluations` `{{.FromMethod}}`, each declared once with the `X-Tenant` rewrite and ahead of the generic `/api/v1/evaluations/collections/*` entry that also maps `get` and `delete`; the removed `.../generation/models` path has no mapping; the pod template's `auth.yaml` digest describes the policy the container mounts; the tenant-user Role grants `evaluations` `get`/`create`/`delete` and no collection write; and, as an identity granted exactly those rules, all three paths answer through the proxy (not `401`/`403`), need a token, and are refused when `X-Tenant` names a namespace the identity has no grant in |
 | `tests/lmeval/test_lmeval_network_policy.py` | an `LMEvalJob`: the operator creates one NetworkPolicy, owned by the job, admitting no ingress and one allow-all egress rule, selecting the Pod on the identity labels it also stamps there; taking any of the four identity labels off the Pod is repaired (also for a completed job, where only the Pod watch is left to trigger it); editing the policy's rules is repaired while an annotation the operator does not own is kept; and deleting the policy brings a replacement with a new UID rather than reviving the old one |
@@ -1109,6 +1143,8 @@ k8s-tests test --section image-pull-grace                   # just the ten-minut
 k8s-tests test --section adapters                           # just the adapter jobs (slow, own report)
 k8s-tests test --section adapters-mteb                      # just the MTEB adapter (slow, own report)
 k8s-tests test --adapter-mteb                               # the same, by adapter name
+k8s-tests test --section adapters-pyrit                     # just the PyRIT adapter (slow, own report)
+k8s-tests test --adapter-pyrit                              # the same, by adapter name
 k8s-tests test --section lmeval                             # just the LMEvalJob checks
 k8s-tests test --section isvc-free                          # just the no-serving-API install
 k8s-tests test --section tas-payload                        # the payload capture on an installed API
