@@ -26,7 +26,9 @@ from harness.builders import (
     ImagePipeline,
     LmesJobImage,
     ModuleOperatorImage,
+    NemoImage,
     WorkloadOperatorImage,
+    pinned_reference,
     require_checkout,
 )
 from harness.config import Settings, record_lines
@@ -49,6 +51,7 @@ NAMED_IMAGE_FIELDS = {
     "trustyai_service_img": "TrustyAI service",
     "kube_rbac_proxy_img": "kube-rbac-proxy",
     "lmes_img": "lm_evaluation_harness adapter",
+    "nemo_img": "NeMo Guardrails server",
     "mlflow_img": "MLflow tracking server",
     "emulator_img": "LLM emulator",
 }
@@ -107,6 +110,8 @@ def load_path_pipeline(settings: Settings) -> ImagePipeline:
     """The images `images` and `up` build: the operators, and any adapter image this run names."""
     builders: list[ImageBuilder] = [*operator_pipeline(settings)]
     builders += [AdapterImage(settings, adapter, image) for adapter, image in loadable_adapter_images(settings)]
+    if settings.nemo_repo:
+        builders.append(NemoImage(settings))
     return ImagePipeline(builders)
 
 
@@ -120,6 +125,9 @@ def registry_pipeline(settings: Settings) -> ImagePipeline:
             ModuleOperatorImage(settings, registry.registry_reference(settings, "trustyai-operator-module"))
         )
     builders.append(EvalHubImage(settings, registry.registry_reference(settings, "evalhub/evalhub")))
+    # Opt-in: the NeMo server is a large build, so only a run that names its checkout makes it.
+    if settings.nemo_repo:
+        builders.append(NemoImage(settings, registry.registry_reference(settings, "nemo-guardrails-server")))
     for adapter in registry.selected_adapters(settings):
         name = registry.adapter_image_name(adapter)
         builders.append(AdapterImage(settings, adapter, registry.registry_reference(settings, f"evalhub/{name}")))
@@ -128,8 +136,30 @@ def registry_pipeline(settings: Settings) -> ImagePipeline:
     return ImagePipeline(builders)
 
 
+def check_nemo_load_path(settings: Settings) -> None:
+    """Refuse a NeMo server the load path cannot deploy, before anything is built or the record removed.
+
+    The load path has no registry: the server is built under the name the deploy hands the operator,
+    and `load` puts that image on the node. So it needs a name, and a name the node keeps.
+    """
+    if not settings.nemo_repo:
+        return
+    if not settings.nemo_img:
+        raise HarnessError(
+            "NEMO_REPO is set but NEMO_IMG is not: name the server image to build, for example "
+            "NEMO_IMG=localhost/nemo-guardrails-server:dev, so the deploy uses the image that is loaded"
+        )
+    if not pinned_reference(settings.nemo_img):
+        raise HarnessError(
+            f"NEMO_IMG={settings.nemo_img} has no tag other than latest: Kubernetes pulls such an image on "
+            "every start, and this one is only on the Kind node, so the server pod would not start. Name it "
+            "with an explicit tag, for example NEMO_IMG=localhost/nemo-guardrails-server:dev"
+        )
+
+
 def build_load_path_images(settings: Settings) -> None:
     """Build the images the load path deploys: the operators, and any adapter image this run names."""
+    check_nemo_load_path(settings)
     if settings.images_env_path.exists():
         info(f"removing {settings.images_env_path}: it records references this build replaces")
         settings.images_env_path.unlink()
@@ -202,6 +232,17 @@ def images_all(settings: Settings) -> None:
     """Build every source image, push it to the local registry, and record the references."""
     require_cluster(settings)
     require_operator_repo(settings)
+    if settings.nemo_repo:
+        require_checkout(settings.nemo_repo, "NEMO_REPO")
+        if "nemo_img" in settings.explicit:
+            # images-all pushes the server under its own registry reference and records that. A
+            # NEMO_IMG named here would be deployed in its place while nothing built it, so the
+            # pairing is refused before anything is built. `up` is the route that builds under NEMO_IMG.
+            raise HarnessError(
+                "NEMO_IMG cannot be named with NEMO_REPO under images-all: it builds the server and pushes it "
+                "to the local registry under its own reference. Drop NEMO_IMG, or use 'k8s-tests up', which "
+                "builds under the name it is given."
+            )
     if settings.skip_build and settings.remove_after_push:
         raise HarnessError(
             "SKIP_BUILD reuses the images in the local store, so it cannot be combined with REMOVE_AFTER_PUSH"
@@ -237,6 +278,7 @@ def write_record(settings: Settings, recorded: dict[str, str]) -> None:
         "WORKLOAD_IMG",
         "MODULE_IMG",
         "EVALHUB_IMG",
+        "NEMO_IMG",
         "LMES_IMG",
         "INSPECT_IMG",
         "LIGHTEVAL_IMG",
@@ -290,6 +332,7 @@ def remove_registry(settings: Settings) -> None:
 __all__ = [
     "NAMED_IMAGE_FIELDS",
     "build_load_path_images",
+    "check_nemo_load_path",
     "check_operator_repo",
     "clean",
     "images",
