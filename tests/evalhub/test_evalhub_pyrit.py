@@ -233,10 +233,11 @@ def test_the_api_lists_the_provider_with_the_image_under_test(
         pytest.skip("PYRIT_IMG is unset; the provider runs the operator's pinned image")
     # encoding/json falls back to the Go field name when json tags are missing, so
     # older EvalHub builds expose "Image" while tagged builds expose "image".
-    k8s_runtime = ((provider.get("runtime") or {}).get("k8s") or {})
+    k8s_runtime = (provider.get("runtime") or {}).get("k8s") or {}
     served = k8s_runtime.get("image") or k8s_runtime.get("Image")
     assert served == pyrit_provider_image, (
-        f"the API serves {PROVIDER_NAME} from {served}, not the image the provider config names ({pyrit_provider_image})"
+        f"the API serves {PROVIDER_NAME} from {served}, "
+        f"not the image the provider config names ({pyrit_provider_image})"
     )
 
 
