@@ -17,6 +17,7 @@ from utilities.emulator import (
     FORWARDED_PORT,
     deploy_emulator,
     emulator_name,
+    emulator_pod_ip,
     emulator_port,
     model_url,
     read_credential,
@@ -25,6 +26,7 @@ from utilities.emulator import (
 from utilities.emulator import emulator_namespace as emulator_namespace_from_env
 from utilities.evalhub import (
     CONDITION_READY,
+    EVALHUB_CONTAINER_NAME,
     EVALHUB_NAME,
     EVALHUB_SERVICE_PORT,
     EVALHUB_TENANT_LABEL_KEY,
@@ -36,9 +38,11 @@ from utilities.evalhub import (
     evalhub_api_version,
     grant_tenant_job_access,
     instance_tls_cert,
+    patch_instance_spec,
     release_namespace,
     seed_instance_tls,
     seed_tenant_ca,
+    wait_for_container_env,
     wait_for_evalhub_condition,
     wait_for_tenant_rbac,
 )
@@ -219,6 +223,17 @@ def evalhub_instance(
     seed_instance_tls(core_client, EVALHUB_NAME, evalhub_instance_namespace)
     api_version = evalhub_api_version(api_client)
     create_evalhub_instance(dynamic_client, api_version, EVALHUB_NAME, evalhub_instance_namespace)
+    # Kind/kindnet blackholes job egress when the per-execution Ingress-only
+    # NetworkPolicy selects the pod. EvalHub skips creating that policy when
+    # this env is set (allow-all egress cannot be added — it would union-bypass
+    # airgap egress policies).
+    patch_instance_spec(
+        dynamic_client,
+        api_version,
+        EVALHUB_NAME,
+        evalhub_instance_namespace,
+        {"env": [{"name": "EVALHUB_DISABLE_JOB_NETWORK_POLICY", "value": "true"}]},
+    )
     instance = wait_for_evalhub_condition(
         dynamic_client,
         api_version,
@@ -227,6 +242,14 @@ def evalhub_instance(
         CONDITION_READY,
     )
     wait_for_deployment_available(apps_client, EVALHUB_NAME, evalhub_instance_namespace, core_client=core_client)
+    wait_for_container_env(
+        apps_client,
+        EVALHUB_NAME,
+        evalhub_instance_namespace,
+        EVALHUB_CONTAINER_NAME,
+        "EVALHUB_DISABLE_JOB_NETWORK_POLICY",
+        "true",
+    )
     return instance
 
 
@@ -321,8 +344,11 @@ def model_endpoint(request: pytest.FixtureRequest) -> ModelEndpoint:
     credentials = request.getfixturevalue("emulator_credentials")
     state_url = request.getfixturevalue("emulator_url")
     secret_name = MODEL_CREDENTIALS_SECRET if key else EMULATOR_TENANT_SECRET
+    core_client = request.getfixturevalue("core_client")
+    namespace = emulator_namespace_from_env()
+    pod_ip = emulator_pod_ip(core_client, namespace)
     return ModelEndpoint(
-        url=model_url(emulator_namespace_from_env()),
+        url=model_url(namespace, host_ip=pod_ip),
         name=model_name(),
         auth_secret_name=secret_name,
         credential=credentials,

@@ -2,8 +2,8 @@
 
 PyRIT runs headless `pyrit_scan` scenarios against an OpenAI-compatible chat
 endpoint. The section enables the community provider, submits one bounded
-`pyrit-scan` job (`garak.encoding` with `max_objectives=1` and
-`techniques=["baseline"]`), waits for it to finish, and asserts numeric
+`pyrit-scan` job (`garak.encoding` with `max_objectives=1`,
+`techniques=["base64"]`, and `max_concurrency=1`), waits for it to finish, and asserts numeric
 `pass_rate` / `n_evaluated` came back. Against the fixtures' emulator it also
 checks that the job authenticated at least one model request, so a silent
 `completed` without work cannot pass.
@@ -65,10 +65,16 @@ BENCHMARK_ID = "pyrit-scan"
 # Contrib-documented fast/smoke scenario (examples/README.md). Kind-friendly
 # relative to foundry.red_team_agent, which needs harmbench from HuggingFace.
 SCENARIO = "garak.encoding"
-# Bound the run: one objective and one technique keep Kind/Podman CoreDNS from
-# melting under pyrit_scan's default concurrent encoding probes.
+# Bound the run: one objective, one encoding technique, serial attacks.
+# Prefer "base64" over "baseline" as the requested technique (baseline is
+# still often included by garak.encoding as a control). Pair with the
+# contrib adapter's on-demand dataset loading (no load_default_datasets
+# preload) and max_concurrency=1 so Kind/Podman networking survives.
+# Model URL uses the emulator Pod IP (not ClusterIP) so the sidecar bypasses
+# kube-proxy under attack fan-out.
 MAX_OBJECTIVES = 1
-TECHNIQUES = ["baseline"]
+TECHNIQUES = ["base64"]
+MAX_CONCURRENCY = 1
 PRIMARY_METRIC = "pass_rate"
 # Cold run: pull the adapter image, start pyrit_scan's backend, fetch datasets.
 JOB_TIMEOUT = 3600
@@ -92,6 +98,7 @@ def job_payload(model: ModelEndpoint, credentials_secret: str | None) -> dict[st
                     "scenario": SCENARIO,
                     "max_objectives": MAX_OBJECTIVES,
                     "techniques": TECHNIQUES,
+                    "max_concurrency": MAX_CONCURRENCY,
                 },
             }
         ],
@@ -260,6 +267,10 @@ def test_the_job_is_accepted_with_the_requested_benchmark(submitted: dict[str, A
     )
     assert entry["parameters"]["techniques"] == TECHNIQUES, (
         f"the job asks for techniques {entry['parameters'].get('techniques')!r}, not {TECHNIQUES!r}"
+    )
+    assert entry["parameters"]["max_concurrency"] == MAX_CONCURRENCY, (
+        f"the job asks for max_concurrency {entry['parameters'].get('max_concurrency')!r}, "
+        f"not {MAX_CONCURRENCY}"
     )
 
 
