@@ -90,8 +90,8 @@ MAX_CONCURRENCY = 1
 PRIMARY_METRIC = "pass_rate"
 # Cold run: pull the adapter image and start promptfoo eval.
 JOB_TIMEOUT = 3600
-# Own port base: session EvalHub forward is 18001, ATIF 18010, MTEB 18020, PyRIT 18030.
-PROMPTFOO_FORWARDED_PORT = 18040
+# Own port base: session EvalHub 18001, ATIF 18010, MTEB 18020, PyRIT 18030, LMEval 18040.
+PROMPTFOO_FORWARDED_PORT = 18050
 
 
 def job_payload(model: ModelEndpoint, credentials_secret: str | None) -> dict[str, Any]:

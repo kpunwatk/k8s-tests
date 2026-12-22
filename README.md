@@ -692,6 +692,11 @@ requests were authenticated or rejected and the fingerprints of the tokens that
 arrived (never the tokens), so a check can tell a forwarded credential from a
 dropped one.
 
+The session fixtures allocate a free local port near `18000` for that forward
+(`utilities.portforward.allocate_local_ports`): on Podman hosts `gvproxy` often
+already binds `18000`, and a hard-coded `kubectl port-forward` then looks ready
+while `/__auth/state` hits the wrong listener.
+
 ## Benchmark job
 
 `tests/evalhub/test_evalhub_benchmark.py` submits one real evaluation job through the
@@ -957,10 +962,19 @@ pushes; use `PROMPTFOO_ALLOW_PINNED_IMAGE=1` to exercise the operator pin on pur
 Without a shipped provider ConfigMap, the section skips instead of waiting out a
 timeout.
 
+A local build from the contrib community `Containerfile` still strips npm `esbuild`
+(check-payload). `tsx` needs it at `promptfoo eval` startup, so use a Konflux-built
+image (eval-hub-contrib #111 keeps a dynamically linked esbuild) or a Containerfile
+that does not delete `node_modules/esbuild` / `@esbuild`.
+
 The section also sets `EVALHUB_DISABLE_JOB_NETWORK_POLICY=true` on the EvalHub instance
 for this module only (Kind/kindnet blackholes egress under an Ingress-only job
 NetworkPolicy), restores the previous value when the module ends, and submits the model
-URL as the emulator Pod IP.
+URL as the emulator Pod IP. If the Kubernetes Job finishes but the API stays `pending`
+with sidecar callback timeouts to the EvalHub Service, the instance NetworkPolicy on
+Kind/Podman may still be blocking job→API traffic — delete the instance
+`NetworkPolicy` in the EvalHub namespace (or recreate the cluster with a CNI that
+enforces policies the way you expect) and re-run.
 
 ```sh
 k8s-tests --adapters promptfoo --promptfoo-img localhost/evalhub/community-promptfoo:dev up

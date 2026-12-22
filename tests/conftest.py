@@ -291,9 +291,10 @@ def emulator_credentials(
 def emulator_url(kube_context: str, emulator_namespace: str, emulator: client.V1Deployment) -> Iterator[str]:
     """HTTP base URL of the emulator, reached through a port-forward to its Service.
 
-    Allocates a free local port near FORWARDED_PORT: on Podman hosts port 18000 is
-    often already bound by gvproxy, and a hard-coded forward would then look "ready"
-    while requests hit the wrong listener (404 on /__auth/state).
+    Shared by every section that reads `/__auth/state` (not Promptfoo-only). Allocates a
+    free local port near FORWARDED_PORT: on Podman hosts port 18000 is often already bound
+    by gvproxy, and a hard-coded forward would then look "ready" while requests hit the
+    wrong listener (404 on /__auth/state).
     """
     (local_port,) = allocate_local_ports(FORWARDED_PORT)
     try:
@@ -352,9 +353,11 @@ def evalhub_api_base(
 ) -> Iterator[str]:
     """HTTPS base URL of the instance's API, through a port-forward to its Service.
 
-    The forward reconnects: the modules that patch the instance's spec - the NetworkPolicy
-    env the lm-eval and PyRIT sections scope to themselves, the providers MTEB adds - roll
-    the EvalHub Pod mid-session, and `kubectl port-forward` stops with the Pod it picked.
+    Allocates a free local port near FORWARDED_PORT + 1 the same way `emulator_url` does,
+    so a busy base (or a second session-scoped forward) cannot collide. The forward
+    reconnects: the modules that patch the instance's spec - the NetworkPolicy env the
+    lm-eval and PyRIT sections scope to themselves, the providers MTEB adds - roll the
+    EvalHub Pod mid-session, and `kubectl port-forward` stops with the Pod it picked.
     Without the restart, every module sharing this forward after such a rollout would
     face a dead port (the post-processing checks, for instance, in a full run).
     """
