@@ -222,9 +222,7 @@ def promptfoo_enabled(
 
 
 @pytest.fixture(scope="module")
-def promptfoo_provider_image(
-    core_client: client.CoreV1Api, namespace: str, promptfoo_enabled: list[str]
-) -> str | None:
+def promptfoo_provider_image(core_client: client.CoreV1Api, namespace: str, promptfoo_enabled: list[str]) -> str | None:
     """Check that the provider will run the image this run built.
 
     Returns the image the provider runs - this run's build, or the pin
@@ -339,9 +337,7 @@ def test_the_api_lists_the_provider_with_the_image_under_test(
     provider = listed[PROVIDER_NAME]
     benchmarks = [entry.get("id") for entry in provider.get("benchmarks") or []]
     for benchmark_id in LISTED_BENCHMARKS:
-        assert benchmark_id in benchmarks, (
-            f"the {PROVIDER_NAME} provider does not serve {benchmark_id}: {benchmarks}"
-        )
+        assert benchmark_id in benchmarks, f"the {PROVIDER_NAME} provider does not serve {benchmark_id}: {benchmarks}"
     if promptfoo_provider_image is None:
         pytest.skip("PROMPTFOO_IMG is unset; the provider runs the operator's pinned image")
     # encoding/json falls back to the Go field name when json tags are missing, so
