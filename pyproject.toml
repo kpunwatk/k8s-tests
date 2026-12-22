@@ -62,6 +62,7 @@ markers = [
     "adapters: EvalHub adapters: one real benchmark per job, run as a section of their own",
     "atif: the ATIF adapter section: MLflow, generated trajectories and the manifest, provenance, unscored and version-range behaviour",
     "mteb: the MTEB adapter section: a real embedding benchmark run by the image the run built, against a model it loads itself",
+    "promptfoo: the Promptfoo adapter section: a short promptfoo-eval against the LLM emulator, run by the image the run built",
     "pyrit: the PyRIT adapter section: a short pyrit_scan against the LLM emulator, run by the image the run built",
     "module: checks for the TrustyAI module operator and the TrustyAI resource it reconciles",
     "isvc_free: checks that both operators work on a cluster with no KServe InferenceService API",

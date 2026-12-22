@@ -39,6 +39,7 @@ SECTIONS = (
     "adapters-atif",
     "adapters-lmeval",
     "adapters-mteb",
+    "adapters-promptfoo",
     "adapters-pyrit",
     "evalhub",
     "image-pull-grace",
@@ -119,6 +120,12 @@ def section_marker(section: str, settings: Settings) -> str | None:
             # and a dataset from the Hub, so they are minutes of a Kind cluster's time
             # and need egress; `mteb` is the marker, for the same reason as `atif`.
             return "mteb"
+        case "adapters-promptfoo":
+            # The Promptfoo checks pull a large adapter image and run a short
+            # promptfoo-eval against the emulator, so they are minutes of a Kind
+            # cluster's time; `promptfoo` is the marker, for the same reason as
+            # `atif`, `mteb`, and `pyrit`.
+            return "promptfoo"
         case "adapters-pyrit":
             # The PyRIT checks pull a large adapter image, open egress for dataset
             # loading, and run a short pyrit_scan against the emulator, so they are
@@ -175,6 +182,7 @@ def pytest_arguments(
         "adapters-atif": settings.adapters_atif_report_file,
         "adapters-lmeval": settings.adapters_lmeval_report_file,
         "adapters-mteb": settings.adapters_mteb_report_file,
+        "adapters-promptfoo": settings.adapters_promptfoo_report_file,
         "adapters-pyrit": settings.adapters_pyrit_report_file,
         "upgrade-seed": settings.upgrade_seed_report_file,
         "upgrade": settings.upgrade_report_file,

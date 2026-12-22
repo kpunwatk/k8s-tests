@@ -52,7 +52,7 @@ from utilities.model import (
     external_model_url,
     model_name,
 )
-from utilities.portforward import port_forward
+from utilities.portforward import allocate_local_ports, port_forward, release_local_ports
 from utilities.trustyai import (
     MODULE_CR_NAME,
     MODULE_CRD_NAME,
@@ -289,15 +289,24 @@ def emulator_credentials(
 
 @pytest.fixture(scope="session")
 def emulator_url(kube_context: str, emulator_namespace: str, emulator: client.V1Deployment) -> Iterator[str]:
-    """HTTP base URL of the emulator, reached through a port-forward to its Service."""
-    with port_forward(
-        kube_context,
-        emulator_namespace,
-        f"service/{emulator_name()}",
-        FORWARDED_PORT,
-        emulator_port(),
-    ) as url:
-        yield url
+    """HTTP base URL of the emulator, reached through a port-forward to its Service.
+
+    Allocates a free local port near FORWARDED_PORT: on Podman hosts port 18000 is
+    often already bound by gvproxy, and a hard-coded forward would then look "ready"
+    while requests hit the wrong listener (404 on /__auth/state).
+    """
+    (local_port,) = allocate_local_ports(FORWARDED_PORT)
+    try:
+        with port_forward(
+            kube_context,
+            emulator_namespace,
+            f"service/{emulator_name()}",
+            local_port,
+            emulator_port(),
+        ) as url:
+            yield url
+    finally:
+        release_local_ports(local_port)
 
 
 @pytest.fixture(scope="session")
@@ -323,8 +332,8 @@ def model_endpoint(request: pytest.FixtureRequest) -> ModelEndpoint:
     state_url = request.getfixturevalue("emulator_url")
     secret_name = MODEL_CREDENTIALS_SECRET if key else EMULATOR_TENANT_SECRET
     namespace = emulator_namespace_from_env()
-    # Stable Service DNS for general sections. adapters-pyrit overrides to the
-    # emulator Pod IP when Kind/Podman Service paths time out under attack load.
+    # Stable Service DNS for general sections. adapters-pyrit / adapters-promptfoo
+    # override to the emulator Pod IP when Kind/Podman Service paths time out.
     return ModelEndpoint(
         url=model_url(host=emulator_service_host(namespace)),
         name=model_name(),
@@ -349,16 +358,20 @@ def evalhub_api_base(
     Without the restart, every module sharing this forward after such a rollout would
     face a dead port (the post-processing checks, for instance, in a full run).
     """
-    with port_forward(
-        context=kube_context,
-        namespace=evalhub_instance_namespace,
-        target=f"service/{EVALHUB_NAME}",
-        local_port=FORWARDED_PORT + 1,
-        remote_port=EVALHUB_SERVICE_PORT,
-        scheme="https",
-        reconnect=True,
-    ) as base_url:
-        yield base_url
+    (local_port,) = allocate_local_ports(FORWARDED_PORT + 1)
+    try:
+        with port_forward(
+            context=kube_context,
+            namespace=evalhub_instance_namespace,
+            target=f"service/{EVALHUB_NAME}",
+            local_port=local_port,
+            remote_port=EVALHUB_SERVICE_PORT,
+            scheme="https",
+            reconnect=True,
+        ) as base_url:
+            yield base_url
+    finally:
+        release_local_ports(local_port)
 
 
 @pytest.fixture(scope="session")

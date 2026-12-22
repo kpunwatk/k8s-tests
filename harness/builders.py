@@ -74,6 +74,7 @@ ADAPTER_RECORD_VARS = {
     "lighteval": "LIGHTEVAL_IMG",
     "atif": "ATIF_IMG",
     "mteb": "MTEB_IMG",
+    "promptfoo": "PROMPTFOO_IMG",
     "pyrit": "PYRIT_IMG",
     "lm-eval": "LM_EVAL_IMG",
 }

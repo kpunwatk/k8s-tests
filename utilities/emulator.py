@@ -98,7 +98,7 @@ def model_url(*, host: str) -> str:
     MODEL_URL, when set, is a real endpoint the fixtures do not deploy.
     Otherwise `host` is required: pass the emulator Service DNS name for a
     stable address, or a Pod IP when Kind/Podman Service/ClusterIP paths time
-    out under load (as the adapters-pyrit section does).
+    out under load (as the adapters-pyrit / adapters-promptfoo sections do).
     """
     if external := external_model_url():
         return external

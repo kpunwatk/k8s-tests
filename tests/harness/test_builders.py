@@ -88,6 +88,7 @@ def test_the_pipeline_records_only_the_images_that_have_a_variable(tmp_path):
             AdapterImage(settings, "ragas", "localhost:5005/evalhub/community-ragas:dev"),
             AdapterImage(settings, "atif", "localhost:5005/evalhub/community-atif:dev"),
             AdapterImage(settings, "mteb", "localhost:5005/evalhub/community-mteb:dev"),
+            AdapterImage(settings, "promptfoo", "localhost:5005/evalhub/community-promptfoo:dev"),
             AdapterImage(settings, "pyrit", "localhost:5005/evalhub/community-pyrit:dev"),
         ]
     )
@@ -95,6 +96,7 @@ def test_the_pipeline_records_only_the_images_that_have_a_variable(tmp_path):
         "WORKLOAD_IMG": "localhost:5005/trustyai-service-operator:dev",
         "ATIF_IMG": "localhost:5005/evalhub/community-atif:dev",
         "MTEB_IMG": "localhost:5005/evalhub/community-mteb:dev",
+        "PROMPTFOO_IMG": "localhost:5005/evalhub/community-promptfoo:dev",
         "PYRIT_IMG": "localhost:5005/evalhub/community-pyrit:dev",
     }
 

@@ -72,6 +72,7 @@ def test_the_record_lists_what_was_pushed(tmp_path):
             "LIGHTEVAL_IMG": "localhost:5005/evalhub/community-lighteval:dev",
             "LMES_IMG": "localhost:5005/evalhub/community-lmes:dev",
             "MTEB_IMG": "localhost:5005/evalhub/community-mteb:dev",
+            "PROMPTFOO_IMG": "localhost:5005/evalhub/community-promptfoo:dev",
             "PYRIT_IMG": "localhost:5005/evalhub/community-pyrit:dev",
         },
     )
@@ -84,6 +85,7 @@ def test_the_record_lists_what_was_pushed(tmp_path):
         "LMES_IMG=localhost:5005/evalhub/community-lmes:dev",
         "LIGHTEVAL_IMG=localhost:5005/evalhub/community-lighteval:dev",
         "MTEB_IMG=localhost:5005/evalhub/community-mteb:dev",
+        "PROMPTFOO_IMG=localhost:5005/evalhub/community-promptfoo:dev",
         "PYRIT_IMG=localhost:5005/evalhub/community-pyrit:dev",
     ]
 
@@ -245,6 +247,14 @@ def test_an_adapter_without_a_related_image_is_staged():
     settings = Settings(atif_img="localhost/evalhub/community-atif:dev", adapters="atif")
     assert builders.unmapped_adapter_overrides(settings) == [
         ("evalhub-provider-atif-image", "atif", "localhost/evalhub/community-atif:dev")
+    ]
+
+
+def test_promptfoo_without_a_related_image_is_staged():
+    """Promptfoo has no RELATED_IMAGE_* row, so --promptfoo-img must stage the module template."""
+    settings = Settings(promptfoo_img="localhost/evalhub/community-promptfoo:dev", adapters="promptfoo")
+    assert builders.unmapped_adapter_overrides(settings) == [
+        ("evalhub-provider-promptfoo-image", "promptfoo", "localhost/evalhub/community-promptfoo:dev")
     ]
 
 

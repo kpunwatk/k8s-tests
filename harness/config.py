@@ -71,6 +71,7 @@ IMAGE_RECORD_VARS = (
     "LIGHTEVAL_IMG",
     "ATIF_IMG",
     "MTEB_IMG",
+    "PROMPTFOO_IMG",
     "PYRIT_IMG",
     "LM_EVAL_IMG",
 )
@@ -279,6 +280,12 @@ SETTINGS: tuple[Setting, ...] = (
         help="MTEB adapter image the adapters-mteb section points EvalHub's provider at; empty keeps its pin",
     ),
     Setting(
+        field="promptfoo_img",
+        envvar="PROMPTFOO_IMG",
+        default="",
+        help="Promptfoo adapter image the adapters-promptfoo section points EvalHub's provider at; empty keeps its pin",
+    ),
+    Setting(
         field="pyrit_img",
         envvar="PYRIT_IMG",
         default="",
@@ -338,6 +345,12 @@ SETTINGS: tuple[Setting, ...] = (
         envvar="ADAPTERS_MTEB_REPORT_FILE",
         default="reports/adapters-mteb.html",
         help="HTML report the adapters-mteb section writes, so it does not overwrite the other ones",
+    ),
+    Setting(
+        field="adapters_promptfoo_report_file",
+        envvar="ADAPTERS_PROMPTFOO_REPORT_FILE",
+        default="reports/adapters-promptfoo.html",
+        help="HTML report the adapters-promptfoo section writes, so it does not overwrite the other ones",
     ),
     Setting(
         field="adapters_pyrit_report_file",
@@ -544,6 +557,7 @@ class Settings:
     garak_img: str = ""
     atif_img: str = ""
     mteb_img: str = ""
+    promptfoo_img: str = ""
     pyrit_img: str = ""
     mlflow_img: str = ""
     timeout: str = "300s"
@@ -558,6 +572,7 @@ class Settings:
     adapters_marker: str = "adapters"
     adapters_atif_report_file: str = "reports/adapters-atif.html"
     adapters_mteb_report_file: str = "reports/adapters-mteb.html"
+    adapters_promptfoo_report_file: str = "reports/adapters-promptfoo.html"
     adapters_pyrit_report_file: str = "reports/adapters-pyrit.html"
     adapters_lmeval_report_file: str = "reports/adapters-lmeval.html"
     upgrade_report_file: str = "reports/upgrade.html"
@@ -652,6 +667,10 @@ class Settings:
     @property
     def adapters_mteb_report_path(self) -> Path:
         return Path(self.adapters_mteb_report_file).expanduser()
+
+    @property
+    def adapters_promptfoo_report_path(self) -> Path:
+        return Path(self.adapters_promptfoo_report_file).expanduser()
 
     @property
     def adapters_pyrit_report_path(self) -> Path:

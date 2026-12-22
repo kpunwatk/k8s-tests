@@ -69,8 +69,10 @@ RELATED_IMAGES = (
     ("RELATED_IMAGE_ODH_TA_LMES_JOB_IMAGE", "lmes_img", "lm_evaluation_harness adapter"),
     ("RELATED_IMAGE_ODH_EVAL_HUB_INSPECTAI_IMAGE", "inspect_img", "Inspect AI adapter"),
     ("RELATED_IMAGE_ODH_EVAL_HUB_LIGHTEVAL_IMAGE", "lighteval_img", "LightEval adapter"),
-    # PyRIT has no operator RELATED_IMAGE_* / params.env mapping yet; keep it out of
-    # this table so `--pyrit-img` stages the module template like MTEB/ATIF.
+    # Promptfoo and PyRIT have no operator RELATED_IMAGE_* mapping; keep them out of
+    # this table so `--promptfoo-img` / `--pyrit-img` stage the module template like
+    # MTEB/ATIF (params.env keys `evalhub-provider-promptfoo-image` /
+    # `evalhub-provider-pyrit-image`).
     ("RELATED_IMAGE_ODH_TRUSTYAI_GARAK_LLS_PROVIDER_DSP_IMAGE", "garak_img", "garak adapter"),
     ("RELATED_IMAGE_ODH_TRUSTYAI_NEMO_GUARDRAILS_SERVER_IMAGE", "nemo_img", "NeMo Guardrails server"),
 )
